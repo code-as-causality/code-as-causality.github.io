@@ -1,16 +1,16 @@
 # Code as Causality project page
 
-[Project website](https://code-as-causality.github.io/) · [Code and evaluation guide](../README.md)
+[Project website](https://code-as-causality.github.io/) · [Code and setup](../README.md) · [Evaluation guide](../EVALUATION.md)
 
 GitHub Pages serves this folder directly from the `project` branch of
 [`code-as-causality/code-as-causality.github.io`](https://github.com/code-as-causality/code-as-causality.github.io).
 Make changes here alongside the implementation. The site uses relative URLs and needs no build step.
-The published benchmark chart records the research results. The [evaluation guide](../README.md#evaluation)
+The published benchmark chart records the research results. The [evaluation guide](../EVALUATION.md#evaluation)
 lists the runners and splits included in this release.
 
 ## Preview and publish
 
-Run these commands from the repository root. The media audit needs Node.js.
+Run these commands from the repository root. For a sparse checkout, first run `git sparse-checkout add docs`. The media audit needs Node.js.
 
 ```bash
 node docs/tools/audit.mjs

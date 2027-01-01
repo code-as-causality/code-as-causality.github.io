@@ -37,16 +37,17 @@ DEFAULTS = {
 }
 
 
-def test_readme_and_registry_cover_the_same_nine_benchmarks():
+def test_evaluation_guide_and_registry_cover_the_same_nine_benchmarks():
     assert set(DEFAULTS) == set(BENCHMARK_NAMES) == set(PINS)
     assert sum(values[0] for values in DEFAULTS.values()) == 1864
-    readme = (REPO_ROOT / "README.md").read_text()
+    assert "](EVALUATION.md)" in (REPO_ROOT / "README.md").read_text()
+    guide = (REPO_ROOT / "EVALUATION.md").read_text()
     for key, pin in PINS.items():
         assert len(pin["commit"]) == 40
         for action in ("setup", "run"):
             script = f"benchmarks/{key}/{action}.sh"
             assert (REPO_ROOT / script).is_file()
-            assert f"bash {script}" in readme
+            assert f"bash {script}" in guide
 
 
 @pytest.mark.parametrize("name", DEFAULTS)
