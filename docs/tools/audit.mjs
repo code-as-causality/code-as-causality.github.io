@@ -39,7 +39,7 @@ want("media/cut/noise.png", "pipeline diagrams");
 const clips = SITE.world.flatMap(row => row.groups ? row.groups.flatMap(group => group.clips) : row.clips);
 const tasks = SITE.simulations.flatMap(row => row.clips);
 // The page shows the reference, the run with the enhanced prompt and the method. The importer also keeps the run
-// with the original prompt (original.mp4): its hash is checked below, and it is listed as unused.
+// with the original prompt (original.mp4) as a control. The audit verifies it alongside the displayed clips.
 const simFiles = ["simulation.mp4", "enhanced.mp4", "ours.mp4", "original.mp4", "initial.png", "mini.jpg"];
 for (const { id } of tasks) for (const file of simFiles) if (file !== "original.mp4") want(`media/simulation/${id}/${file}`, "simulation");
 for (const clip of clips) {
@@ -64,7 +64,7 @@ const mb = bytes => (bytes / 1e6).toFixed(1).padStart(7) + " MB";
 
 const have = new Set(walk("media"));
 const missing = [...need].filter(([file]) => !have.has(file));
-const unused = [...have].filter(file => !need.has(file));
+const verified = new Set();
 
 // Every case in the data needs its sizes, and a teaser case its outline.
 const gaps = [];
@@ -107,7 +107,12 @@ for (const { id, ask, method, views, parameters } of tasks) {
     gaps.push(`data/site.js: check the title and conditions for ${id}`);
   for (const file of simFiles) {
     const path = `media/simulation/${id}/${file}`;
-    if (have.has(path) && createHash("sha256").update(fs.readFileSync(at(path))).digest("hex") !== rec?.sha256[file])
+    if (!have.has(path)) {
+      if (!need.has(path)) missing.push([path, "simulation control"]);
+      continue;
+    }
+    verified.add(path);
+    if (createHash("sha256").update(fs.readFileSync(at(path))).digest("hex") !== rec?.sha256[file])
       gaps.push(`${path} differs from the imported simulation`);
   }
 }
@@ -164,8 +169,10 @@ for (const name of ["cases"]) {
       if (hero && hero.steps.some((step, i) => proof.lines?.[record.program.lines[i]] !== step[1]))
         gaps.push(`Check the teaser program for ${clip.id}`);
       const content = createHash("sha256");
-      for (const path of [...have].filter(p => p.startsWith(`media/cut/${clip.id}-`)).sort())
+      for (const path of [...have].filter(p => p.startsWith(`media/cut/${clip.id}-`)).sort()) {
+        verified.add(path);
         content.update(fs.readFileSync(at(path)));
+      }
       const sha = content.digest("hex");
       if (sha !== proof.cut_sha256 || cuts[clip.id]?.rev !== sha.slice(0, 16))
         gaps.push(`Media changed for ${clip.id}. Recheck its source frames with tools/verify-prompts.py`);
@@ -196,8 +203,11 @@ for (const dir of fs.readdirSync(root, { withFileTypes: true })) {
 for (const [key, bytes] of [...folders].sort((a, b) => b[1] - a[1])) console.log(`  ${mb(bytes)}  ${key}/`);
 console.log(`  ${mb(total)}  whole site, ${(100 * total / LIMIT).toFixed(0)}% of the GitHub Pages limit of 1 GB`);
 
+const offPage = [...have].filter(file => !need.has(file));
+const unused = offPage.filter(file => !verified.has(file));
 const waste = unused.reduce((sum, file) => sum + size(file), 0);
 console.log(`\nMedia the page uses: ${need.size} files. On disk: ${have.size}.`);
+console.log(`Only used for verification: ${offPage.length - unused.length} files.`);
 console.log(`Unused: ${unused.length} files, ${mb(waste).trim()}${unused.length && !process.argv.includes("--unused") ? "  (list them with --unused)" : ""}`);
 if (process.argv.includes("--unused")) for (const file of unused.sort()) console.log(`  ${mb(size(file))}  ${file}`);
 

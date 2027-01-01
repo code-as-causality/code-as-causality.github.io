@@ -133,28 +133,31 @@ evaluation runs whose prompt settings vary. Scripted worlds compare a rules draf
 The page shows short descriptions. `data/sources/prompts.json` records the prompt mode, model,
 guide revision and hashes of the enhanced prompts, source videos and program. The `sim-` prefix
 distinguishes simulation tasks. `data/sources/cases.json` maps each gallery slot to its source.
-Dataset paths start at the root of `code_as_causal`. Studio output paths start at
-`video-cap-v1/work/runs`. Original image and video inputs are relative to `video-cap-v1`.
 
-Use the Video CaP Python environment with the original inputs, runs and trajectory archives in place.
+To check the published records, run the audit from `docs/`.
 
-```sh
-PROJECT=/path/to/video-cap-v1
-DATASET=/path/to/code_as_causal
-"$PROJECT/work/venv/bin/python" tools/verify-prompts.py "$DATASET" "$PROJECT"
+```bash
 node tools/audit.mjs
 ```
 
-The first command checks the saved prompt against the [pinned MiniMax-H3 writing
-guides](https://github.com/MiniMax-AI/MiniMax-H3/tree/199b7d0e1fd95e7b3eafa8c15eca692534142427/skills/h3-prompt-writing).
-It checks render settings, source pixels, the prompt records for both results, each active editing
-pass and the program. It decodes both sides of every comparison and checks frame timing and
-brightness against the source videos, allowing for encoding and existing locator circles.
-Simulation videos use direct file hashes. After replacing any media, run the first command with
-`--write` to refresh the records and cache revisions. It writes only after every case passes.
+The audit checks displayed code, sources, prompt records, media digests and cache revisions.
+It uses only the files in this repository.
 
-The second command works from this checkout alone. It checks the displayed lines of code, sources,
-prompt records, media digests and cache revisions. Keep the original run logs on the controller.
+To rebuild the records you also need the original inputs, runs and trajectory archives.
+Set `PROJECT` to the project checkout that holds those runs and `DATASET` to the local
+`code_as_causal` dataset. Studio paths in the records start at `$PROJECT/work/runs`.
+Input image and video paths start at `$PROJECT`. The Python check uses PyAV, OpenCV and NumPy
+from the generation environment.
+
+```bash
+"$PROJECT/work/venv/bin/python" tools/verify-prompts.py "$DATASET" "$PROJECT"
+```
+
+This checks saved prompts against the [pinned MiniMax H3 writing guides](https://github.com/MiniMax-AI/MiniMax-H3/tree/199b7d0e1fd95e7b3eafa8c15eca692534142427/skills/h3-prompt-writing).
+It verifies render settings, inputs, edits and programs, then compares the timing and brightness of
+both sides with the source videos. Simulation videos use direct file hashes. After a media change,
+add `--write` to the Python command to update the records and cache revisions once every case
+passes. Keep the raw run logs outside the public site.
 
 ## Simulation
 
@@ -246,7 +249,8 @@ case’s media, including its input and teaser when present.
 ## Weight
 
 GitHub Pages serves at most 1 GB per site. `node tools/audit.mjs` prints the weight of each folder and how
-much of that limit is used, and lists media that nothing uses any more (`--unused` names the files).
+much of that limit is used. It separates files that only the audit needs from unused media.
+Use `--unused` to list files that neither the page nor its verification records reference.
 
 Git keeps every old version of a video. Replacing a film adds its full size to the repository for good,
 so re-encode a film only when it is final, and prefer adding a new file to rewriting an existing one.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Verify the gallery against the local Code as Causal dataset and Video CaP runs.
+"""Verify the gallery against the local code_as_causal dataset and original runs.
 
-Use the Video CaP environment. Only --write updates the public digests and cache
+Use the generation environment. Only --write updates the public digests and cache
 revisions. Never publish raw run summaries, worker paths, prompts or traces.
 """
 import argparse
