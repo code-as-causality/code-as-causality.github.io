@@ -4,17 +4,18 @@ window.SITE = {
   // the frozen model's score, the score with the method, the top of the scale, and an optional unit suffix.
   // The key under the radar takes the two names from NAMES in assets/app.js.
   bench: {
-    title: "Consistent gains across nine benchmarks",
+    title: "Consistent gains across ten benchmarks",
     rows: [
       ["World Models’ Last Exam", 58.37, 70.54, 100],
+      ["WorldReasonBench", 15.70, 58.07, 100],
       ["VBVR-Pro", 73.68, 85.77, 100],
       ["PCVE-RigidBench (PES)", -0.0967, 0.8153, 1],
-      ["PhyCoVE (Full, PSNR)", 9.78, 31.62, 40, " dB"],
-      ["PhyCoVE (Real)", 12, 28, 100],
+      ["PhyCoVE (Full, Joint)", 2.08, 37.17, 100],
+      ["PhyWorldBench", 33.33, 49.52, 100],
       ["Sci-VBench (SCC)", 2.702, 3.156, 5],
       ["RBench (Task Comp.)", 41.5, 51.5, 100],
       ["CoW-Bench", 81.43, 87.14, 100],
-      ["Physics-IQ Verified", 49.81, 53.52, 100],
+      ["CoVEBench (IFS)", 77.53, 90.24, 100],
     ],
   },
   // The teaser: three tasks, up to three cases each, and the same four steps for all of them. A case names what its
