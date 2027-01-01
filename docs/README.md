@@ -137,6 +137,12 @@ The page shows short descriptions. `data/sources/prompts.json` records the promp
 guide revision and hashes of the enhanced prompts, source videos and program. The `sim-` prefix
 distinguishes simulation tasks. `data/sources/cases.json` maps each gallery slot to its source.
 
+B06 uses the paired record in the Studio archive (`ple-gallery-v20.49`). The verifier matches
+both videos byte for byte with the dataset and checks the saved first-stage prompt against the
+[original P29 task](https://github.com/Einsia/phys-last-exam/tree/9af43dc004e40a18137801481fb07a19da533742/easy/P29).
+Keep `first_frame.png` and `prompt.txt` together in `work/benchmarks/phys_last_exam/inputs/easy/P29/`
+under the project checkout.
+
 To check the published records, run the audit from `docs/`.
 
 ```bash
