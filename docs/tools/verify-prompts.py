@@ -36,6 +36,13 @@ def digest(data):
     return sha256(data).hexdigest()
 
 
+def cut_digest(key):
+    content = sha256()
+    for path in sorted((ROOT / "media/cut").glob(f"{key}-*")):
+        content.update(path.read_bytes())
+    return content.hexdigest()
+
+
 def files_for(rows, dataset, runs):
     """Read each large trajectory archive once. No files are extracted to disk."""
     wanted = defaultdict(dict)
@@ -222,10 +229,7 @@ def verify(key, row, files, project, h3, video_io):
         check_cut(key, row, files, pe, project, video_io)
         lines = code.decode().splitlines()
         proof["lines"] = {str(i): lines[i - 1].strip() for i in row["program"]["lines"]}
-        web = sha256()
-        for path in sorted((ROOT / "media/cut").glob(f"{key}-*")):
-            web.update(path.read_bytes())
-        proof["cut_sha256"] = web.hexdigest()
+        proof["cut_sha256"] = cut_digest(key)
     return proof
 
 
@@ -248,8 +252,19 @@ def main():
                       guided=f"physics25-vcap/results/{case}/video_cap_final.mp4")
         rows["sim-" + key] = dict(task, mode="i2v", source=source)
     require(len({r["case"] for r in rows.values()}) == len(rows), "Duplicate case in gallery")
-    files = files_for(rows, args.dataset, args.project / "work/runs")
     cuts = read(DATA / "cuts.json")
+
+    # Archived cuts have a media digest but no verified pair of prompt records.
+    archived = read(PROOF).get("archived", {}) if PROOF.is_file() else {}
+    for key, record in archived.items():
+        require(key in cuts and key in rows and rows[key]["case"] == record["case"],
+                f"Wrong archived case for {key}")
+        media_hash = cut_digest(key)
+        require(media_hash == record["cut_sha256"] and cuts[key]["rev"] == media_hash[:16],
+                f"Archived media changed for {key}")
+        del rows[key]
+
+    files = files_for(rows, args.dataset, args.project / "work/runs")
     proofs = {}
     for key, row in rows.items():
         print(f"Verifying {key} {row['case']}", flush=True)
@@ -257,6 +272,8 @@ def main():
         if "cut_sha256" in proof:
             cuts[key]["rev"] = proof["cut_sha256"][:16]
     result = dict(revision=h3_pe.REV, cases=proofs)
+    if archived:
+        result["archived"] = archived
     if args.write:
         for path, data in [(PROOF, result), (DATA / "cuts.json", cuts)]:
             path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

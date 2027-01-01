@@ -126,9 +126,12 @@ the benchmarks, and then the downstream applications with an overview above thei
 
 ## Verifying the comparisons
 
-The gallery credits GPT-6.3 Astra for MiniMax-H3 prompt enhancement on 47 comparisons and
-ten simulation tasks. Three archived comparisons (H02, H08 and S03) display only the model name. These are selected examples. The radar summarizes separate
-evaluation runs whose prompt settings vary. Scripted worlds compare a rules draft with its render.
+The site records GPT-6.3 Astra prompt enhancement for 47 gallery comparisons and ten simulations.
+The three archived comparisons (`H02`, `H08` and `S03`) show only the model name. Both checks
+verify their media hashes. The Python check preserves these records when you use `--write`.
+
+The gallery shows selected examples. The radar chart summarizes separate evaluation runs with
+different prompt settings. Scripted worlds compare a rules draft with its render.
 
 The page shows short descriptions. `data/sources/prompts.json` records the prompt mode, model,
 guide revision and hashes of the enhanced prompts, source videos and program. The `sim-` prefix
