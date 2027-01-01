@@ -126,8 +126,9 @@ the benchmarks, and then the downstream applications with an overview above thei
 
 ## Verifying the comparisons
 
-The site records GPT-6.3 Astra prompt enhancement for 47 gallery comparisons and ten simulations.
-The three archived comparisons (`H02`, `H08` and `S03`) show only the model name. Both checks
+The site records GPT-6.3 Astra prompt enhancement for 44 gallery comparisons and ten simulations.
+The five archived edits and `S03` show only the baseline model name.
+H03 also omits the author credit because the recording does not identify the code author. Both checks
 verify their media hashes. The Python check preserves these records when you use `--write`.
 
 The gallery shows selected examples. The radar chart summarizes separate evaluation runs with
