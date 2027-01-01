@@ -494,13 +494,6 @@
         "mode": "i2v",
         "rev": "2cc6eb21b03bcf21",
         "fast": "d3dd33fe7ae93c06"
-      },
-      {
-        "id": "S07",
-        "title": "Reveal scattered vascular bundles in a maize stem",
-        "mode": "t2v",
-        "rev": "0bd220fc540ac2c5",
-        "fast": "583709d1eb575bb4"
       }
     ]
   },
@@ -526,8 +519,8 @@
         "id": "E07",
         "title": "Roll dough with two grippers",
         "mode": "i2v",
-        "rev": "fd1d1e3bd2b908e6",
-        "fast": "20e35790db59cde4"
+        "rev": "47782672b9dd4bac",
+        "fast": "53a2241d020c1ced"
       },
       {
         "id": "E02",
