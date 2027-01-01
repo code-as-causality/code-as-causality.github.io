@@ -1,0 +1,38 @@
+{
+  "covebench": {
+    "url": "https://github.com/NJU-LINK/CoVEBench.git",
+    "commit": "63076f9c6f8d3db3cf0dcc952f8dc0a4db4faddf"
+  },
+  "phycove": {
+    "url": "https://github.com/Hammour-steak/PhyCoVE.git",
+    "commit": "0246fe1e3c0721b470420e9fca4cb3b8b1eab181"
+  },
+  "physics_iq": {
+    "url": "https://github.com/google-deepmind/physics-IQ-benchmark.git",
+    "commit": "4d3a79acc3e4c1ed12c8a8824997260762fc1ac1"
+  },
+  "vbvr_pro": {
+    "url": "https://github.com/Video-Reason/VBVR-Pro-Bench.git",
+    "commit": "95265d088437db6f1f9511552fce44bfd425569c"
+  },
+  "videoscience_bench": {
+    "url": "https://github.com/hao-ai-lab/VideoScience.git",
+    "commit": "0b3bb2da74388991bf842bca1096a6a25d3c9311"
+  },
+  "sci_vbench": {
+    "url": "https://github.com/Sci-VBench/Sci-VBench.git",
+    "commit": "e8cb3988631d0c22d31c02fc5b1cc3693bfb7031"
+  },
+  "robojudge": {
+    "url": "https://github.com/Sphere-AI-Lab/RoboJudge.git",
+    "commit": "8d63863d9186c6b1eed4cb09450db56905d51e24"
+  },
+  "rbench": {
+    "url": "https://github.com/DAGroup-PKU/ReVidgen.git",
+    "commit": "b03df27f0376faa148dcd8cd620a1989a32ca979"
+  },
+  "phyworldbench_antiphysics": {
+    "url": "https://github.com/ashwin-333/phy-world-bench.git",
+    "commit": "8575ae3b6bd2d32d5537511426c5e7b986473d64"
+  }
+}

@@ -1,232 +1,282 @@
-# Code as Causality: project page
+<div align="center">
 
-The site is https://code-as-causality.github.io/. There is no build step: what is in this folder is what is
-served.
+# Code as Causality
 
-It is worked on in the `gh-pages` branch of `yunfeixie233/code_as_casuality`, which GitHub also serves at
-https://yunfeixie233.github.io/code_as_casuality/. The address above is served from the `main` branch of
-`code-as-causality/code-as-causality.github.io`, which holds the same files without this repository's history.
-Every path in the page is relative, so the same files serve both addresses. A script at the top of `index.html`
-sends a visit at the old address on to the same place at the new one, and drops the service worker and the
-saved walkthroughs the old address kept in that browser.
+**Language Model Programs for Better Video Diffusion and World Modeling**
 
-A push to `gh-pages` reaches the new address by itself: a service on the project's machine (`site-sync` under
-supervisor, log in `/var/log/portal/site-sync.log`) looks at `gh-pages` once a minute and publishes it when it
-has moved. `sh tools/publish.sh` does the same by hand, for when that machine is off.
+[![Project page](https://img.shields.io/badge/Project-page-155B58)](https://code-as-causality.github.io/)
+[![Dataset on Hugging Face](https://img.shields.io/badge/Hugging_Face-Dataset-F2BD45?logo=huggingface&logoColor=white)](https://huggingface.co/datasets/Hongyang-Du/code_as_causal)
+[![Version 20.49](https://img.shields.io/badge/version-20.49-28675B)](config.yaml)
+[![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](requirements.txt)
+[![MiniMax H3](https://img.shields.io/badge/MiniMax-H3-6F42C1)](https://huggingface.co/Comfy-Org/MiniMax-H3)
+[![9 benchmarks](https://img.shields.io/badge/benchmarks-9-C46A20)](#evaluation)
 
-## Layout
+A coding agent writes a program for how a scene changes, and a frozen video model renders the result.
 
+[Methodology](#methodology) · [Setup](#setup) · [Evaluation](#evaluation) · [Score existing videos](#score-existing-videos) · [Results](#results) · [Website](#website)
+
+</div>
+
+## Methodology
+
+We start with a source video or a first pass from MiniMax H3. SAM 3 tracks the objects the task depends on. A coding agent then writes a Python program that moves their pixels frame by frame. To turn a chair 180°, for example, the program specifies the rotation and MiniMax H3 redraws the edited region to restore texture and lighting. The agent compares the input, draft and result and can revise the edit once.
+
+<table>
+  <tr>
+    <th width="33%">First pass</th>
+    <th width="33%">Python draft</th>
+    <th width="33%">Final render</th>
+  </tr>
+  <tr>
+    <td><img src="docs/media/cut/E02-first.jpg" alt="The chair stops partway through the turn"></td>
+    <td><img src="docs/media/cut/E02-draft.jpg" alt="The program rotates the chair pixels to complete the turn"></td>
+    <td><img src="docs/media/cut/E02-final.jpg" alt="MiniMax H3 restores the upholstery and lighting on the rotated chair"></td>
+  </tr>
+</table>
+
+[Watch the chair turn step by step](https://code-as-causality.github.io/#method) · [Explore the world modeling examples](https://code-as-causality.github.io/#world)
+
+## Setup
+
+Use Linux with Python 3.12, [uv](https://docs.astral.sh/uv/), Git, curl, FFmpeg and ffprobe. Run the commands below from the repository root.
+
+This checkout skips the website videos and downloads just the code, tests and configuration.
+
+```bash
+git clone --filter=blob:none --sparse https://github.com/code-as-causality/code-as-causality.github.io.git
+cd code-as-causality.github.io
+git sparse-checkout set benchmarks custom_node src tests
 ```
-index.html        the page
-sw.js             service worker: keeps the page and watched walkthroughs for the next visit
-assets/           what the page is made of
-  app.js            all behaviour of index.html
-  styles.css        all styles
-  inter.woff2       the page's font (inter-italic.woff2 is its italic, used for prompts)
-data/             what the page shows
-  site.js           the section order, cases and short titles (window.SITE)
-  simulation.json   original prompts, panel order, simulation time, solver names and media hashes
-  cuts.json         size of each comparison clip, timing of the teaser clips, cache revisions
-  outlines.json     SAM 3 outlines or recorded prompt points for the teaser
-  sources/          records of where each case came from; the page does not load them
-media/            videos and images (run node tools/audit.mjs for current sizes)
-  films/            one walkthrough per case: <ID>.mp4, <ID>-fast.mp4, <ID>.jpg, <ID>-thumb.jpg
-  cut/              short clips and stills cut for a case: <ID>-cmp.mp4, <ID>-first.mp4, ...
-  simulation/       four synchronized videos, an initial frame and a thumbnail per case
-  world/            films of the worlds that take keys, one folder per world: film.mp4, draft.mp4 and a still of each
-tools/            helpers that are run by hand (below)
+
+### Check the inputs first
+
+This quick check downloads the VBVR-Pro dataset and pinned evaluator, builds a pair of one-case manifests and checks that they match. It runs on CPU without model weights or judge credentials.
+
+```bash
+bash benchmarks/vbvr_pro/setup.sh --data-only
+bash benchmarks/vbvr_pro/run.sh --limit 1 --dry-run
 ```
 
-The addresses `index.html`, `sw.js` and `media/cut/E02-final.jpg` (the link
-preview picture) are public. Keep them where they are.
+Every benchmark supports `--data-only` during setup and `--dry-run` during evaluation. Run setup again with `--skip-data` to install the scorer if you already have the dataset. If you already have predictions, skip to [scoring existing videos](#score-existing-videos).
 
-## Changing the page
+<details>
+<summary>Check all nine default splits on CPU</summary>
 
-- Words and cases: `data/site.js`. Layout and motion: `assets/app.js` and `assets/styles.css`.
-- The page has one width: `--wide` at the top of `assets/styles.css`. The top bar, every section and the footer
-  take it from `.wrap`, so their edges line up. A block that is narrower (the teaser, which has to fit the
-  height of the window, and the benchmark card) is centred in it. The sidebar stays open only where the
-  margin beside the column has room for it; that breakpoint follows from `--wide`.
-- Type has a short scale, `--fs-1` to `--fs-7` at the top of `assets/styles.css`, and each size has one job:
-  40px (`--fs-6`) for a section's headline and 28px for a part's, 21px for the line under a headline and for
-  prompts, 17px for text that is read and for names, 14px for notes, captions and labels. 12px is only for
-  labels on small pictures, the numbers in dots and the pills of the top bar, and code is 13px. Use one of these
-  rather than a new size; the diagrams' SVG text uses the same variables.
-- After any change under `assets/` or `data/`, run `node tools/bump.mjs`. The page has one version number.
-  It is `VERSION` in `sw.js` and the `?v=` on the page's files in `index.html`.
-  A new number makes browsers and the service worker fetch the new files.
-- `assets/app.js` builds every media address in one place (`MEDIA`, `cut()`, `filmFile()` at the top).
-  Moving a folder, or serving films from another host, is a change there and in `sw.js`.
-- A row of comparisons plays its cases one after another, like the teaser. How long a finished case holds
-  its last frame and fades is `END` and `FADE` in `world()` in `assets/app.js`.
-- Teaser speed is the `PACE` table in `assets/app.js`. To try another pace without editing, open the page
-  with `?pace=1.5` (slower) or `?pace=0.8` (faster). The program is typed from the moment a case opens,
-  beside the input and the tracks, so those two steps are short. Only the pause button and a press on the
-  stage stop the teaser: reading the prompt or the program does not.
+This downloads the datasets and evaluator code for every benchmark. Allow about 16 GiB of disk space plus the Python environment. Each dry run writes two manifests and checks their case IDs, order and generation settings.
 
-## Page sections
+```bash
+(
+  set -e
+  for run in benchmarks/*/run.sh
+  do
+    bash "$(dirname "$run")/setup.sh" --data-only
+    bash "$run" --dry-run
+  done
+)
+```
 
-The page runs in this order: the teaser, the method figure, the same figure for a heuristic world model,
-the benchmarks, and then the downstream applications with an overview above their examples.
+</details>
 
-- `hero.groups` in `data/site.js` is the teaser: three tasks with up to three cases each. All go through the
-  same four steps (`hero.stops`): input, track, program, render. A case says what its first step takes in
-  (`input`), and a world that takes keys names its film (`film`) and shows lines of its rules file.
-  Every visit opens on the case `hero.first` names (F01). The others follow in a random order, drawn anew each visit.
-  A small video is named after its case's `chip` in the rows below, or by a `chip` of its own on the teaser
-  case where that name is too long for one line.
-  A world painted under two prompts plays one film (`media/world/<id>-<style>/sweep.mp4`) that starts in the
-  first look and is wiped to the second by a line about 4.7 s in. `sweep.at` is that second, `sweep.tag` the
-  new prompt and `sweep.still` a frame of the second look. Both looks must be the same play, frame for frame.
-  A simulation task can be a teaser case too, under its id in `simulations` (F01, the tank exchange). Its clips
-  come from its Physics 25 run: the first take, the program's draft, the result, three lines of the recorded
-  program, and the run's SAM 3 tracks at the frame the stage holds. Its videos are not the stage's shape (two
-  tanks, one above the other), so each frame sits at the stage's height between two bands that continue its own
-  border. `data/sources/hero.json` records the files, the program lines and the tracks.
-- `method` and `rules` in `data/site.js` are the two pipeline figures. Both are drawn by `pipeline()` in
-  `assets/app.js`, so they look alike: a prompt, then numbered steps on a rail (five for the method, six for the rules),
-  each with a picture of one case. The method has its own section. The rules are inside the heuristic world
-  model group: a group in `apps` that names a `pipeline` has that figure between its lede and its examples. Where the page is wide the figure is a diagram with two lanes, each a dashed line: latent above and
-  pixel below (`marks.axis`). A box is centred on the line of the space it is in, the frozen model works along
-  the latent line (from noise, through its denoising steps, to a latent with no noise left, drawn as a dot), and
-  the only arrows from one line to the other are the encode and the decode. A prompt or a
-  key is in neither space. The method's prompt and the keys stay above both lines, and the prompt has
-  a short arrow into the first denoising, which runs under it. In the rules figure each
-  prompt goes into the denoising it steers: a plate beside the latent line with a short arrow into that run
-  (`prompted()`), the first prompt under the line and the new one over it, and the painted pictures carry no label. A step names its `view`. The view `track` draws the case's SAM 3 outlines over
-  `first.jpg`, or over the step's own picture (`shots`) when it names one, as the rules do for the painted frame. The views `shot` and `keys` take their pictures from the step's `shots`
-  (a second picture fades in over the first) and show what was asked for in the corner: a key (`chip`), or a
-  prompt after its kind (`say`).
-- `bench` in `data/site.js` is the benchmark section: a title and one row per benchmark, drawn as a radar by
-  `bench()`. Adding or removing a row changes the number of axes. Change the count in the title with it.
-- `apps` in `data/site.js` is everything under "Downstream applications". It has three groups (video
-  generation and editing, world modeling, heuristic world model), a group has parts, and a part lists its
-  rows by `id`, in the order they are shown. Moving a row to another part, or changing the order, is an edit
-  of those lists. The overview at the top and the sidebar follow them.
-- A part lists its rows as lines, one under another: the name of the row, then a button for each of its
-  cases. Every case is in sight while scrolling, and nothing is behind a tab. One row of a part has its stage
-  open under its line: the first one, then whichever row a case is picked from. A row plays its cases one
-  after another, then hands over to the row under it. A link to a row or to a case (`#world-optics`,
-  `#case-W08`) opens its stage. A part with one row, such as the heuristic world model, has its
-  buttons over its stage, without a name beside them.
-- The overview (`apps()` in `assets/app.js`) is three columns, a group each. A part with several rows has a
-  tile for each row, and a part of one row has a tile for each of its cases. One tile at a time plays a
-  result, and the tile under the pointer keeps playing. `STAY` is how long a tile keeps the light.
-- The grid of pictures at the end (`wall()` in `assets/app.js`) shows every case from `films`, `acts` and
-  `simulations` once. It fills the width of the page and does not move. Hovering over a tile previews the
-  result. Clicking opens its walkthrough or the full simulation comparison. `--cols` on `.wl` is how many
-  columns it has at each width, and the last row is filled with the first cases again.
+### Install the generation models
 
-## Simulation
+1. Use a dedicated Python 3.12 installation with matching CUDA builds of [PyTorch and torchvision](https://pytorch.org/get-started/locally/) for your GPU. We tested on Ubuntu 24.04 with RTX 3090 GPUs. Setup inherits PyTorch from `python3` or the interpreter you specify in `BASE_PY`. If you ran the CPU check first, install PyTorch in that same interpreter. To switch interpreters, move `work/venv` aside before running setup again.
+2. Request access to [SAM 3](https://huggingface.co/facebook/sam3) and export `HF_TOKEN` from an account with access. Allow **60 GiB for the shared checkpoints** plus space for environments, datasets, scorer weights and outputs.
+3. Install the [Codex CLI](https://github.com/openai/codex) and sign in. Set `CODEX_BIN` if the executable is outside your `PATH`. The planner uses `gpt-6.3-astra` by default. Set `VCAP_CODEX_MODEL` to a vision-capable model available to your account if needed. Record any model change with your results.
 
-The two rows in `SITE.simulations` use the case IDs in `data/simulation.json`. Each `ask` is a short
-sentence. The two `views` follow the order of the panels supplied by the solver. Two more
-`parameters` describe the shared setup. The **Full prompt** button shows the original instruction.
-The timeline maps frames 0 through 123 to the simulation interval including both endpoints.
-Direct links such as `#case-sim-T01` keep the spoon experiment separate from the older `#case-T01`.
+```bash
+"${BASE_PY:-python3}" -c 'import torch, torchvision; assert torch.cuda.is_available()'
+codex login
+bash setup.sh
+work/venv/bin/python -m pytest -q
+```
 
-Run `python3 tools/import-simulations.py /path/to/video-cap-v1/work` with FFmpeg available to
-refresh the selected cases. The importer checks the shared inputs, the MiniMax-H3 prompt modes
-and the source video used by Code as Causality before copying any media. The three columns show
-the solver, MiniMax-H3 with prompt enhancement and Code as Causality. The importer still copies the
-MiniMax-H3 run with the original prompt (`original.mp4`), which the page does not show.
-Use `node tools/audit.mjs` to check the files and `node tools/bump.mjs` before publishing.
+[Setup](setup.sh) pins ComfyUI and SAM 3, installs the [spatial sampler](custom_node/video_cap_unified), and checks the H3 weights, SAM 3 checkpoint and H3 prompt guides against SHA-256 hashes. Use `bash setup.sh --skip-weights` to install the software without downloading model checkpoints.
 
-The two names and the credit under them are written once, as `NAMES`, `NOTES` and `AUTHOR` at the top of
-`assets/app.js`, so the Simulation columns, every other comparison and the key of the benchmark radar name the
-same two results in the same words.
+**Code as Causality v20.49** is the only configuration. [config.yaml](config.yaml) contains the editing settings, seven redraw levels, four source-retention levels and stage prompts. The Python package, environment variables and output files retain their `vcap`, `VCAP_*` and `video_cap_*` names for compatibility.
 
-The third row, Scientific animations, uses the paired outputs in `data/sources/cases.json`.
-M01 methane, S05 acetylene and S06 ball rebounds start from an image. T15 heat flow starts from text.
-S04 heavy domino is an edit, so it also shows the original video. The S04 and S06 walkthroughs replay
-the benchmark reference alongside both outputs at matching times.
+Generation uses local GPU workers. Codex receives prompts and sampled frames for planning and review. Some evaluators also send frames to a judge service. Use inputs you can share with those services. Run in an isolated environment with only the credentials you need. The pipeline checks generated Python and runs it in a subprocess, which is not a security boundary.
 
-The domino source and reference come from [PCVE-RigidBench](https://huggingface.co/datasets/ccmoony/PCVE-RigidBench).
-The ball diagram and reference excerpt come from [VBVR-Pro-Bench](https://huggingface.co/datasets/Video-Reason/VBVR-Pro-Bench),
-© 2026 Hippocampal, Inc., [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/).
-The walkthrough resizes the diagram and samples the first three seconds of the reference at 24 fps.
+## Evaluation
 
-## Robotics
+The nine runners below cover the released evaluation code. The [project page](https://code-as-causality.github.io/#benchmarks) reports a different selection of benchmarks and splits. For example, the code uses the original Physics-IQ protocol and the chart reports Physics-IQ Verified.
 
-E19 uses the original prompt and starting image for Common Manipulation 0048 from
-[DAGroup-PKU/RBench](https://huggingface.co/datasets/DAGroup-PKU/RBench)
-([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). The walkthrough resizes the image
-and replays the last two seconds of both results at half speed.
+Each `run.sh` compares **MiniMax H3** with **Code as Causality** on the same ordered cases. For video editing, both start with the source clip. For image-to-video and text-to-video tasks, Code as Causality edits the exact MP4 scored as the H3 baseline. Before evaluation, the runner checks the [pinned revision](benchmarks/upstream.json) and rejects changes to tracked evaluator files, including rubrics and split lists.
 
-The MiniMax-H3 clip in Video CaP Studio (`hard10-640p-h3`) is the input to `hard10-640p-v20.48`.
-The page shortens the prompt for display. The full prompt, input image and videos have hashes in
-`data/sources/cases.json`. Run `python3 tools/plain-cut.py /path/to/vcap_registry/versions E19`
-to rebuild the comparison from these runs.
+| Benchmark | Input | Cases | Default split | Scoring |
+| --- | --- | ---: | --- | --- |
+| [CoVEBench](#covebench) | Video | 626 | All | Objective metrics and Qwen3.5-122B |
+| [PhyCoVE](#phycove) | Video | 25 | Real | Fidelity, physical consistency and edit accuracy |
+| [Physics-IQ](#physics-iq) | Image | 198 | Full | Original Physics-IQ protocol |
+| [VBVR-Pro-Bench](#vbvr-pro-bench) | Image | 500 | All | Rule-based vision and OCR |
+| [VideoScience-Bench](#videoscience-bench) | Text | 160 | All | Five weighted rubric scores |
+| [Sci-VBench](#sci-vbench) | Text | 150 | Testmini | Three judge rounds and six visual metrics |
+| [RoboJudge](#robojudge) | Image | 50 | Shared-50 | RoboJudge-9B |
+| [RBench](#rbench) | Image | 50 | Common Manipulation | ReVidgen rubric with a Codex judge |
+| [PhyWorldBench](#phyworldbench) | Text | 105 | Anti-Physics | One-step CAP over eight frames |
+| **Total per method** | | **1,864** | | **2,967 with full Sci-VBench** |
 
-## Classifying comparisons
+### Run settings
 
-The sections describe the task. For a world modeling example, use the physical or chemical
-phenomenon that decides whether the result is correct. An edit that removes a collision belongs
-in mechanics. Changing a dress color belongs in video editing. Use one home per comparison.
-For example, classify a draining soap film by its interference colors under waves and optics.
-The input format is a separate field.
-The Video generation row is the exception. It opens the first group with five prompt-only cases
-(S03 handprint, W07 vibrating plate, W02 polarizer, M09 milk acidity, D03 dye mixing).
+- The scripts use all visible GPUs by default. Select devices with `CUDA_VISIBLE_DEVICES=0,1` or use `VCAP_GPUS` to restrict generation workers. Each run starts its own local ComfyUI workers and stops them on exit.
+- H3 defaults to 20 steps and seed 7591, with exceptions below. Override them with `--h3-steps` and `--seed`. The editing sampler selects its own steps. H3 uses a 24 fps model clock.
+- For exact comparisons, keep the GPU, CUDA, PyTorch and video encoder versions fixed. Changing the software stack can change the generated frames even with the same seed.
+- Both methods use [H3 prompt enhancement](https://github.com/MiniMax-AI/MiniMax-H3/tree/199b7d0e1fd95e7b3eafa8c15eca692534142427/skills/h3-prompt-writing). Use `--h3-prompt-mode raw` to disable enhancement. Code as Causality still uses Codex to draft and review edits.
+- Start with `--limit 1` for a small run, except on Physics-IQ. Use at least two cases for PhyCoVE FVD. Drop `--limit` to run the selected split. Use a distinct `--run-tag` for each comparison.
+- Use `--discard-render-cache` for long runs if you don't need to render again from the same draft. A single 124-frame, 1024×1024 edit used 3.7 GiB for two intermediate arrays in testing. [Results](#results) explains what the flag removes.
 
-World modeling has ten rows of five cases: the two simulator rows, Microscopic dynamics, Mechanics
-(dynamics and solid mechanics together), Waves and optics, Electricity and magnetism, Heat and chemistry,
-Counterfactual, Mathematics and algorithms, and Robotics. There is no fluid row, because the simulator row
-Water and air already shows fluids. A merged row keeps the id of its first half, so `#world-dynamics`,
-`#world-waves` and `#world-thermal` still open.
+The following commands install one benchmark at a time, check its inputs, then generate and score both methods. The last command in each block can take substantial GPU time and may incur judge fees.
 
-Keep five Robotics comparisons in order (E15 bowl, E19 dustpan, E07 dough, E02 chair, E13 flowers).
-Keep five examples in Scientific animations and separate the two molecule diagrams with other topics.
-This row still uses the original `#world-simulation` link. The S03 handprint is in Video generation.
-Give each other comparison row five
-distinct cases whose differences are easy to see at playback speed. Check both results against the prompt,
-the original input for an edit, and the benchmark reference or scores when available.
-The playable worlds in `acts` have their own controls and are counted separately.
+### CoVEBench
 
-Keep the clip ID when a case moves. The link beside a row heading targets the current example
-(e.g. `#case-C13`) and keeps it playing. A regular row link cycles through the examples.
-When renaming a row, preserve its former anchor in `oldRows` in `assets/app.js`.
+[CoVEBench](https://github.com/NJU-LINK/CoVEBench) covers 626 edits of 416 source videos. Full setup downloads objective weights and the local `Qwen/Qwen3.5-122B-A10B` judge and installs vLLM. The judge weights alone take about **233 GiB**. Set `COVEBENCH_JUDGE_PATH` to reuse a local checkpoint and `COVEBENCH_TP` to set tensor parallelism. Setup with `--skip-vllm` installs only the objective scorer. The paired evaluation needs both scorers.
 
-## Adding a case
+Set `COVEBENCH_SOURCE_MASK_ROOT` to include SRC when source masks are available. Each objective mean includes only eligible tasks and reports its count. The upstream DOVER++ scorer samples random crops, so its technical-quality score can vary on repeated evaluations of the same video. The generation seed does not control this sampling.
 
-1. Put its walkthrough in `media/films/` and its cuts in `media/cut/`, named by the case ID.
-2. Add its sizes to `data/cuts.json` and its text to `data/site.js` (`world`, `films`, and `hero` if it is
-   one of the teaser videos). A new row also needs a place in a part of `apps`.
-   The row "Heuristic world model" is `acts` in `data/site.js`: each case names a world by `id` and `style` (its
-   films are in `media/world/<id>-<style>/`), and its `law` is a line copied from that world's rules.
-   If only SAM 3 point prompts are available, use `kind: "prompts"` with the normalized positive
-   points from that frame, as in T17. Label these as prompt points in the teaser.
-   A teaser case needs, in `media/cut/`: `<ID>-first.mp4` (what the first step plays) and `-first.jpg` (its
-   last frame, with corresponding tracks in `data/outlines.json`), `-draft.jpg` and `-final.jpg` (the program's
-   draft and the result at that frame), `-render.mp4` (noise over the draft, clearing to the result),
-   `-ours.mp4` (the result, unless the case names a `film`), `-loop.mp4` and `-loop.jpg` (its button), and
-   `stage` in `data/cuts.json`: the frame size and the seconds of `first` and `ours`.
-3. Mirror the row titles, order, clips and input modes in `data/sources/cases.json` and
-   `data/sources/teasers.json`. Record the source revision, paired outputs and program lines.
-   Check the baseline's prompt setting in the run metadata. Use `baselineNote` to override the
-   default enhanced-prompt credit when needed and `guidedNote` for a different coding setup.
-4. Run `node tools/audit.mjs` to check the files and the gallery records.
-5. Run `node tools/bump.mjs`.
+```bash
+bash benchmarks/covebench/setup.sh
+bash benchmarks/covebench/run.sh --dry-run
+bash benchmarks/covebench/run.sh --run-tag full
+```
 
-## Circles on a comparison
+### PhyCoVE
 
-A red and a blue circle are drawn into a case's comparison clip (and a green one into its original video)
-only when the difference sits in one small place that is easy to miss: a bulb at the edge of the frame,
-keys in a dark room, a ball among clutter. When the difference fills the frame, or the circle would only
-ring the subject, the clip carries none. `comparison.circles` in `data/sources/cases.json` records the
-choice for each case, and the case's walkthrough film follows it: circles in both or in neither.
-`python3 tools/plain-cut.py RAW_ROOT ID` cuts a clip without circles from the raw results.
+[PhyCoVE](https://github.com/Hammour-steak/PhyCoVE) defaults to 25 real edits. Export `OPENAI_API_KEY` with access to `gpt-6-astra` for the judge. For the 96-frame real clips, H3 exports 107 frames at 1344×768 and Code as Causality preserves the 96 source frames. The reports identify unavailable CF and mask IoU metrics. Pass `--split sim` for 508 simulated edits or `--split all` for all 533 to **both** setup and evaluation.
 
-The page asks for a case's clips and its film as `...?v=<rev>`, with `rev` from `data/cuts.json`. Give
-the case a new `rev` whenever one of those files is replaced, or returning visitors keep the old one.
+```bash
+bash benchmarks/phycove/setup.sh --split real
+bash benchmarks/phycove/run.sh --split real --dry-run
+bash benchmarks/phycove/run.sh --split real --run-tag real
+```
 
-## Weight
+### Physics-IQ
 
-GitHub Pages serves at most 1 GB per site. `node tools/audit.mjs` prints the weight of each folder and how
-much of that limit is used, and lists media that nothing uses any more (`--unused` names the files).
+The [original protocol](https://github.com/google-deepmind/physics-IQ-benchmark) requires all 198 views of 66 scenes and both test takes per view. It rejects `--limit`. Generation starts at the switch image and exports 120 frames. Setup uses the distribution build of OpenCV for H.264 and MP4V encoding. On Ubuntu 24.04 it can download and unpack the required packages under `work/` using APT and `dpkg-deb`.
 
-Git keeps every old version of a video. Replacing a film adds its full size to the repository for good,
-so re-encode a film only when it is final, and prefer adding a new file to rewriting an existing one.
+```bash
+bash benchmarks/physics_iq/setup.sh
+bash benchmarks/physics_iq/run.sh --dry-run
+bash benchmarks/physics_iq/run.sh --run-tag full
+```
 
-## Preview
+### VBVR-Pro-Bench
 
-Any static server works, for example `python3 -m http.server 8000`, then open http://localhost:8000/.
+[VBVR-Pro](https://github.com/Video-Reason/VBVR-Pro-Bench) provides 250 in-domain and 250 out-of-domain samples. Choose `--split id` or `--split ood` for one half. The default is 124 frames at 1024×1024. For eight seconds, add `--target-frames 192`. The duration is fixed before generation and never read from the solution.
+
+```bash
+bash benchmarks/vbvr_pro/setup.sh
+bash benchmarks/vbvr_pro/run.sh --dry-run
+bash benchmarks/vbvr_pro/run.sh --run-tag full
+```
+
+To test generation and scoring on one GPU, run this shorter version after setup. Its resolution, frame count, step count and prompt mode differ from the benchmark defaults.
+
+```bash
+CUDA_VISIBLE_DEVICES=0 VCAP_RESOLUTION_MODE=640p bash benchmarks/vbvr_pro/run.sh \
+  --limit 1 --target-frames 22 --h3-steps 3 --h3-prompt-mode raw --run-tag smoke
+```
+
+### VideoScience-Bench
+
+[VideoScience](https://github.com/hao-ai-lab/VideoScience) scores 135 physics and 25 chemistry prompts on a 1–4 scale. Generation uses 124 frames at 1280×704. Export `OPENAI_API_KEY` for the default `gpt-5.4` judge. To use another supported judge, set `VIDEOSCIENCE_PROVIDER` to `gemini` or `anthropic`, `VIDEOSCIENCE_MODEL` to its model ID and the matching `GEMINI_API_KEY` or `ANTHROPIC_API_KEY`. Filter with `--split physics` or `--split chemistry`.
+
+```bash
+bash benchmarks/videoscience_bench/setup.sh
+bash benchmarks/videoscience_bench/run.sh --dry-run
+bash benchmarks/videoscience_bench/run.sh --run-tag full
+```
+
+### Sci-VBench
+
+[Sci-VBench](https://github.com/Sci-VBench/Sci-VBench) uses 50 H3 steps, seed 20260803 and 362 frames at 1344×768. Setup installs the visual quality weights. For scoring, set `OPENAI_BASE_URL` and `OPENAI_API_KEY` for an OpenAI-compatible endpoint serving `Qwen3.5-397B-A17B-GPTQ-Int4`. The endpoint is separate from the generation workers. Overall averages PG, SCC, SC and VT after rescaling VT to `1 + 4 × VT`.
+
+A single 362-frame rollout can take several hours on a 24 GiB GPU. The runner waits up to eight hours per ComfyUI job on Sci-VBench and 90 minutes elsewhere. Set `VCAP_COMFY_TIMEOUT_S` to change this limit in seconds.
+
+```bash
+bash benchmarks/sci_vbench/setup.sh --split testmini
+bash benchmarks/sci_vbench/run.sh --split testmini --dry-run
+bash benchmarks/sci_vbench/run.sh --split testmini --run-tag testmini
+```
+
+For the 1,253-case evaluation, replace `--split testmini` with `--split full` in all three commands and use `--run-tag full`. Keep the endpoint settings local to Sci-VBench so other judges use their intended providers.
+
+<details>
+<summary>Check the scoring formula on CPU with the released MiniMax H3 scores</summary>
+
+The [released per-video scores](https://huggingface.co/datasets/Sci-VBench/Sci-VBench-Videos) give an Overall of **2.6757** on Testmini and **2.6120** on the full split. This check needs no generation or judge service.
+
+```bash
+bash benchmarks/sci_vbench/setup.sh --data-only --split testmini
+bash benchmarks/sci_vbench/setup.sh --data-only --split full
+scores=work/benchmarks/sci_vbench/released
+work/venv/bin/hf download Sci-VBench/Sci-VBench-Videos judge_scores.jsonl vt_scores.jsonl \
+  --repo-type dataset --revision 6c7f75e1e8de935828c866c09174ffd5b373271a --local-dir "$scores"
+work/venv/bin/python -m benchmarks.sci_vbench.replay "$scores"
+work/venv/bin/python -m benchmarks.sci_vbench.replay "$scores" \
+  --rubrics work/benchmarks/sci_vbench/data/test.jsonl
+```
+
+</details>
+
+### RoboJudge
+
+Use the [Shared-50 generation tasks](https://github.com/Sphere-AI-Lab/RoboJudge) and the pinned local RoboJudge-9B checkpoint (about 35 GiB on disk). H3 runs 50 steps and exports 120 frames. The scorer reports PA and IA on a 1–5 scale. Use `--split pilot` for ten cases.
+
+```bash
+bash benchmarks/robojudge/setup.sh
+bash benchmarks/robojudge/run.sh --dry-run
+bash benchmarks/robojudge/run.sh --run-tag shared50
+```
+
+### RBench
+
+The [Common Manipulation split](https://huggingface.co/datasets/DAGroup-PKU/RBench) uses 50 H3 steps and 120 frames. The wrapper uses [ReVidgen](https://github.com/DAGroup-PKU/ReVidgen) for preprocessing, the five-question rubric and aggregation. It calls `gpt-6.1-sol` through Codex for judging and reports scores on a 0–1 scale. This requires Codex even for existing videos.
+
+```bash
+bash benchmarks/rbench/setup.sh
+bash benchmarks/rbench/run.sh --dry-run
+bash benchmarks/rbench/run.sh --run-tag manipulation
+```
+
+Both manipulation benchmarks default to `VCAP_RESOLUTION_MODE=640p`. Set `VCAP_RESOLUTION_MODE=native_768p` for a larger canvas. Apply the same setting when rescoring.
+
+### PhyWorldBench
+
+This [PhyWorldBench](https://github.com/ashwin-333/phy-world-bench) evaluation covers the 105 Anti-Physics prompts. It uses 124 frames at 1344×768 and evaluates eight sampled frames. Export `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_API_VERSION` for an Azure GPT-4o deployment. Set `AZURE_GPT4O_DEPLOYMENT` if its name differs from `gpt-4o`.
+
+```bash
+bash benchmarks/phyworldbench_antiphysics/setup.sh
+bash benchmarks/phyworldbench_antiphysics/run.sh --dry-run
+bash benchmarks/phyworldbench_antiphysics/run.sh --run-tag anti
+```
+
+## Score existing videos
+
+Install the benchmark scorer, then pass two prediction directories. This skips generation. Use `<case>.mp4` for each case ID from the dry-run manifest or point to a previous run’s `results/` directory. Supply the same split and limit used to generate the files.
+
+```bash
+bash benchmarks/vbvr_pro/setup.sh
+bash benchmarks/vbvr_pro/run.sh --run-tag rescore \
+  --h3-predictions "$PWD/predictions/h3" \
+  --vcap-predictions "$PWD/predictions/vcap"
+```
+
+## Results
+
+The paired report is `results/benchmarks/<benchmark>/<benchmark>_paired_<tag>.json`. It links to both evaluation directories under `upstream/`, which contain the input manifest, `selection.json`, native scorer outputs, `summary_metrics.json` and a `complete.json` marker after validation. A dry run stops after writing the manifest and selection.
+
+Generated clips live in `work/runs/<run_label>/results/<case>/`. Look for `minimax_h3_final.mp4` and `video_cap_final.mp4`. Use the run labels in `selection.json` to locate the matching clips. Rerunning with the same tag replaces the paired report.
+
+By default, the pipeline saves intermediate arrays for reuse. With `--discard-render-cache`, it removes `compiled_fields.npz` and `authored_pixels.npy` from newly completed edits after each batch. It keeps the videos, summaries, edit code, failed cases and any existing case directories. Check disk use after a small run before scaling up.
+
+For Slurm, run `mkdir -p work/logs` from the repository root and submit the same script with `sbatch`. For example, `sbatch --gpus-per-node=4 benchmarks/vbvr_pro/run.sh --run-tag cluster` requests four GPUs. Adjust the resource requests to your cluster.
+
+## Website
+
+The [project page](https://code-as-causality.github.io/) lives in [`docs/`](docs/). To preview the website after the sparse checkout above, download the site files and start a local server.
+
+```bash
+git sparse-checkout add docs
+python3 -m http.server 8000 --bind 127.0.0.1 --directory docs
+```
+
+Open [localhost on port 8000](http://127.0.0.1:8000/). The [website guide](docs/README.md) covers media checks, cache updates and publishing. Code changes and website changes go to the same `project` branch.

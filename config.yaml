@@ -1,0 +1,277 @@
+# Code as Causality v20.49. All editing parameters and planner prompts are self-contained.
+version: v20.49
+
+video:
+  window_frames: 124
+  window_context: 17
+  causal_window_conditioning: true
+
+editing:
+  ramp_frames: 6
+  neg_cfg: 1.0
+  seed: 7591
+  ownership_writeback: true
+  sam3_refine: true
+  max_concepts: 8
+  spatial_flowedit: true
+  distance_buffer_px: 24
+  sam_object_wrap: true
+  scale_adaptive_buffer: true
+  st3d_motion_buffer: true
+  progress_space_mask: true
+  physics_respect_vacated_mask: true
+  discrete_sampler_mode: semantic_7x4
+  unclamp_mid_write_mask: true
+  perm_bg_target_b: 0.0
+  num_steps: 0
+  post_render_critic: true
+  post_render_critic_max_retries: 1
+  post_critic_frame_stride: 4
+  post_critic_max_timestamps: 0
+  post_critic_layout: per_timestamp_triplet
+  post_critic_inject_anomalies: true
+  save_turn1_output: true
+  planner_frame_stride: 4
+  planner_check_stride: 8
+  planner_sam_overlay_mode: som_grounding
+  minimal_plan_schema: true
+  split_author_and_controls: true
+  share_perception_session: true
+  handoff_segmentation_notes: true
+  save_lossless_mkv: false
+
+codex:
+  model: gpt-6.3-astra
+  effort: medium
+  perception_effort: medium
+  critic_effort: medium
+  timeout_s: 360
+
+prompts:
+  queries: |-
+    Inspect the individual stride-4 source frames (labeled with frame indices f=0, f=4, ...) and the edit instruction. Return ONLY valid JSON `{"concepts": ["..."]}` with up to {{max_concepts}} short English noun phrases for SAM 3 to track. Whenever a person is visible in the source video, ALWAYS include "person" as one of the concepts (essential for foreground separation and body-part host wrapping); omit "person" only when no person is visible. Include ALL visually grounded parts needed for clean editing and separation:
+    - For garment/body-part edits: include "person", the target part(s), distinct sub-parts (e.g. sleeves/collar), adjacent skin/neck/shoulders, head/hair, arms/forearms, and hands.
+    - For facial/local-part edits: include "person", the enclosing host region (e.g. face), and the moving sub-features (eyes, eyebrows, mouth).
+    - For background/environment edits: include the background surface(s), EVERY distinct foreground subject ("person", etc.) or held/attached accessory, AND any on-screen text/chyron/lower-third banner or corner logo that must remain untouched.
+    - For motion, trajectory, or removal edits: include the moving/removed entity, participating limbs/endpoints, ALL worn/carried/draped accessories (bags, shoulder bags, shawls, scarves, capes, coats, hats, straps), trailing hair, and any cast shadow or foreground occluder/rail.
+    - For physics/causal edits (collisions, mass, friction, restitution, adding/removing obstacles or supports): include the modified/removed/support object, EVERY downstream interacting object whose collision/bounce/trajectory will change, foreground track rails/rims, AND their cast shadows or floor reflections.
+    Never repeat synonyms for the same surface. Return only concepts visibly present in the source video.
+    Instruction: {{instruction}}
+  sam3_refinement: |
+    Compare these individual full-resolution SAM 3 audit frames (with a 0.0-1.0 coordinate grid, high-contrast 2 px double-stroke contours, subtle translucent foreground tints, and dark pill SAM ID badges matching {{names_json}}, where each `[color]` tag matches that track's contour and badge border color) against the clean unoccluded source frames we inspected above{{zoom_clause}}
+    Edit instruction: {{instruction}}
+    Are ALL objects and parts needed for clean pixel-level editing (and optional foreground protection) accurately segmented? Check carefully on every frame for:
+    - For removal edits: ANY carried/worn/draped accessory protruding OUTSIDE its contour (shoulder bag, shawl, scarf, cape, purse, backpack, hat, strap), trailing hair, or cast shadow!
+    - For garment/motion/background edits: any missing whole foreground subject ("person" lower torso/back/waist), unsegmented held accessory, occluder, adjacent limb/hand/neckline, moving sub-feature, or merged/bleeding mask.
+    - For physics/causal edits: any missing flat/thin support or obstacle lying on a surface (book, sponge, pad, board), unsegmented colliding or downstream target body, merged neighboring objects, or missing foreground container rim/rail!
+    Return ONLY valid JSON `{"ok": bool, "reason": "one sentence", "extra_concepts": [...], "point_prompts": [...]}`.
+    - If current masks are sufficient, set `"ok": true` with empty lists `[]`.
+    - If ANY part is missing or sticks out beyond its contour, set `"ok": false` and provide up to 3 `"extra_concepts"` (short English noun phrases) and/or up to 3 `"point_prompts"`: `{"name": str, "frame_index": int, "points": [[x, y], ...], "point_labels": [1 | 0, ...]}` (use one of the printed frame numbers where the part is clearest; `points` in normalized `[0..1]` full-frame coords; `1` = foreground, `0` = background to exclude).
+  plan_and_author: |
+    Inspect the individual stride-4 full-resolution frames (each overlaid with high-contrast 2 px double-stroke SAM 3 contours, subtle translucent foreground mask tints, and collision-free dark pill track ID badges matching {{names_json}} — each `[color]` tag matches that track's contour and badge color, while in Python `masks["A0"]` / `masks.by_name("...")` use the plain concept name without the `[color]` tag).
+    Instruction: {{instruction}}
+    Frame shape: {{frame_shape}} (T={{num_frames}}, H={{height}}, W={{width}}).{{segmentation_notes_block}}
+    In this step, focus ONLY on writing the executable pixel-draft program `edit_video.py` (captions and diffusion rendering controls will be chosen in the next turn AFTER we inspect your rendered draft).
+    Return ONE valid JSON object with required keys {{required_keys}} (optional key: `protect`; no other keys).
+    JSON types: `{"edit_mode": "character" | "physics", "code": str, "protect"?: [str]}`.
+
+    0. EDIT MODE (`edit_mode`: `"character"` or `"physics"`):
+    - Choose `"character"` for outfits/garments, facial expressions, human gestures/limbs/poses, artistic style/lighting/material/season/DOF transforms, environment/background swaps, camera motion edits, motion reversal/speedup VFX, or non-interactive object/crowd removals.
+    - Choose `"physics"` for changing any physical property (mass, friction, speed, restitution, gravity, fluid flow), adding/removing an obstacle or support, or altering any collision, bounce, slide, fall, or multi-body causal chain (even if a person is nearby).
+    - Follow BOTH the shared rules below AND the domain-specific rule set matching your chosen `edit_mode`.
+
+    1. TIMING, MULTI-CLAUSE COMPLETENESS & PIXEL OWNERSHIP:
+    - **COMPLETE EVERY CLAUSE**: Decompose compound instructions into all requested sub-edits (e.g., object/content edit + artistic style + VFX + camera/focus/speed motion) and execute **every single clause** visibly in `edit_video.py`.
+    - Only modify pixels that must change; keep untouched pixels, preserved broadcast text/logos/chyrons, and pre-/post-event frames strictly equal to `frames` (`write_mask = 0.0`).
+    - Frames are 0-indexed (`0..{{last_frame}}`): 1-based instructions like "From frame 1 onwards" / "through frame 96" map to `t = 0` .. `t = {{last_frame}}`. For presence, removal, appearance, or style edits starting at frame 1, iterate from `t = 0` (`range(T)`), NEVER `range(1, T)`. (Exception: for `physics` dynamical parameter changes such as speed, friction, mass, or restitution where the initial pose at `t = 0` equals the source pose `x(0) == x_src(0)`, keeping `t = 0` equal to `frames[0]` while trajectories diverge for `t >= 1` is physically exact.)
+    - `protect` *(optional list of SAM track IDs, default `[]`)*: ONLY for `character` background swaps (without global style/camera motion) to lock whole stationary foreground subjects, logos, or text banners; never lock attached limbs/hands, never set `protect` when applying a full-frame style or camera transform, and omit or set `protect: []` for `physics`.
+
+    2. EXECUTABLE PIXEL DRAFT (`code`) — SHARED CORE + TWO DOMAIN RULE SETS:
+    - Define `def edit_video(frames, masks):` returning either `draft` (`uint8 RGB [T, H, W, 3]`) OR `(draft, write_mask)` (`write_mask`: `float32 [T, H, W]` in `[0.0, 1.0]`).
+      * Returning `(draft, write_mask)` is encouraged whenever an edit combines **newly painted synthetic regions** (`write_mask = 1.0`, e.g., new garments, newly drawn synthetic hands/limbs, VFX, or stylized paint) with **relocated or warped real photographic crops** (`write_mask = 0.20..0.30` on a relocated/jumping/scaled person's real sharp face/head/torso-logo crop, warped/mirrored real photographic legs/limbs via `cv2.remap`, fast moving rigid-body physics sprites, or camera-warped real scenery so fine photographic texture stays tack-sharp; `0.35..0.40` on `borrow_background` disocclusion holes; `0.0` on untouched pixels and preserved text/logos).
+      * **AMBIENT RELIGHTING OF KEPT MOVING SUBJECTS IN FULL-SCENE SWAPS:** When replacing the entire background/illumination (e.g., daytime to nighttime street/environment) around a kept moving foreground subject that must receive ambient/rim relighting (rather than hard pixel locking), smoothly feather the kept foreground interior `write_mask` to **`0.30..0.38`** into the `1.0` background (with a soft `3 px` Gaussian feather and NO hard low-noise contour notch). Never set a kept moving subject's interior to `1.0` during a high-noise full-scene swap (which shifts limbs/backpacks and creates double-edge ghosting).
+      * `frames`: `uint8` RGB `[T, H, W, 3]`.
+      * `masks`: read-only SAM 3 pixel-space mask container (when multiple instances share a class name in `masks.names`, disambiguate them directly by pill ID badge, pixel area `masks[id].sum()`, and `masks.bbox(id)`):
+        - `masks["A0"]` -> 24-fps `bool [T, H, W]` mask by track ID (supports dict iteration/`in`/`len`)
+        - `masks.names` -> `dict[str, str]` mapping track ID -> concept name
+        - `masks.ids` -> `list[str]` of available track IDs
+        - `masks.by_name("red dress")` -> `bool [T, H, W]` union matching concept name (exact, then substring)
+        - `masks.union("A0", "B0")` (or `masks.union(["A0", "B0"])`) -> `bool [T, H, W]` pixel union
+        - `masks.bbox("A0")` -> `int [T, 4]` `[x0, y0, x1, y1]`
+        - `masks.center("A0")` -> `float32 [T, 2]` `[cx, cy]`
+        - `masks.best_frame("A0")` -> `int` sharpest unclipped interior frame index for sprite crops
+        - `masks.kinematics("A0")` -> dict of 24-fps `(T,)` arrays (`cx, cy, r, area, bbox [T,4], vx, vy, speed, dv, visible`) + `best_sprite_frame`
+      * Preloaded globals: `np`, `cv2`, `math`, and `borrow_background(frames, hole_mask, occluder_mask=None, dilate_px=7)`. `scipy` and `pymunk` are also installed and allowed for scientific/rigid-body simulation. No file I/O or external models.
+    - **CALL `borrow_background(...)` ONCE IN CHRONOLOGICAL ORDER — NEVER SLICE INTO STRIPS, PERMUTE FRAMES, OR OVERWRITE**:
+      * `borrow_background(frames, hole_mask, occluder_mask=None, dilate_px=7)` ALREADY computes a per-pixel maximum-clearance temporal consensus clean plate across all `0..T-1` frames, camera homography alignment, GI illumination matching, and seamless exemplar completion in ONE fast call!
+      * **Call `borrow_background(frames, hole_mask, occluder_mask=occ)` ONCE on the full chronological `[T, H, W, 3]` video** — NEVER slice `hole_mask` into vertical/horizontal column strips, NEVER permute frame order (`frames[order]`), and NEVER overwrite `borrow_background`'s fill with a manual average/median `plate` or polynomial fit.
+      * NEVER use `cv2.inpaint`, `cv2.BORDER_WRAP`, modulo coordinate wrapping (`x % W`), or `cv2.distanceTransformWithLabels` index lookup tables.
+      * **Zero Occlusion-Crack Crust & Shallow-DOF Bokeh Halo Dilation on Removals**: For sharp full-object removals, dilate the removed mask by **8-12 px** (after morphological closing); for **out-of-focus / shallow-DOF background subjects or crowds**, dilate generously by **18-24 px** so their wide optical bokeh blur halo is completely erased! Subtract ONLY a slightly eroded (`1-2 px`) kept foreground interior (`kept_inner = erode(kept_fg, 3x3)`; `hole = dilate(removed, r) & (~kept_inner)`) so mixed dark/bokeh edge pixels along the kept person/prop silhouette are cleanly decontaminated without trapping a dark crust! Pass `removed | all_foreground_actors_and_props_across_all_frames` in `occluder_mask` so moving or toppling props/bottles/jars/cables/actors are never copied into wall/floor holes.
+    - **CONSERVATION OF MATTER**: Start from `draft = frames.copy()`, completely erase vacated source limbs/sleeves/objects via `borrow_background` so no duplicate copy or ghost silhouette remains, and leave every untouched pixel strictly equal to `frames`.
+
+    === RULE SET A — APPLY WHEN `edit_mode == "character"` ===
+    - **ANATOMICAL GARMENT SILHOUETTES & BILATERAL PART SYMMETRY (CRITICAL FOR CLOTHES & LIMBS)**:
+      * NEVER assume two plural SAM track IDs (e.g., `C0` vs `C1` for `"sleeves"`, `"arms"`, `"hands"`, `"legs"`, `"straps"`) map permanently to right vs left across frames. Always take the full part union (`masks.by_name(...)`) and split viewer-left vs viewer-right spatially across the subject's smoothed torso/head centerline (`X < center_x` vs `X >= center_x`), maintaining consistent bilateral garment topology across ALL frames `0..T-1`.
+      * **Organic Deltoid Shoulders & Distinct Tubular Sleeves**: When replacing wide/puff garments with a tailored jacket, blazer, or shirt, shape rounded anatomical deltoid shoulders tapering smoothly from the neck/trapezius and render left/right sleeves as distinct articulated tubular limbs along the real shoulder-elbow-wrist axes with natural waist taper and armhole separation — NEVER draw a flat 90-degree boxy rectangle across the chest/shoulders or paint thin striped side strips glued onto a sleeveless box!
+    - **ZERO OLD-GARMENT EDGE FRINGES**: When shortening or removing garment parts (puff/long sleeves -> tailored/sleeveless/thin straps, high collar -> open neckline), dilate the erased garment mask by `5-7 px` across skin and background boundaries before painting clean bare skin / calling `borrow_background`.
+    - **KINEMATIC-ONLY MOTION ONSET/OFFSET (FORBID PIXEL ALPHA-CROSSFADE), OUTWARD HAND CLEARANCE & TAKEOFF TIMING**:
+      * **NEVER alpha-crossfade `(1 - w) * frames[t] + w * moved[t]` on a relocated or gesturing limb/body** at onset or offset (blending old and new arm positions creates double-exposure two-arm ghosts!). Always keep the moving limb/body at **100% solid opacity** and smoothly ease its **kinematic joint angle / trajectory `theta(t)`** from the source pose `theta_src(t_on)` into the target gesture and back!
+      * **Outward-From-Face Hand Clearance**: On waving, raising, or greeting gestures, angle the forearm outward into open space BESIDE the shoulder/head (`hand_x` strictly outside `[face_x0 - 12, face_x1 + 12]` unless facial contact is requested) so the raised arm neither crosses over the torso/chest nor occludes the face!
+      * When altering a jump, dive, flip, kick, or turn direction, **initiate the altered trajectory at the physical takeoff / wind-up onset frame `t_takeoff`** BEFORE the body commits to the opposite source rotation — never wait until mid-flight when counter-rotation has already begun!
+      * When accelerating a moving subject forward across a scene, keep the subject naturally framed across the active shot (e.g., via gentle virtual camera tracking/panning when appropriate) instead of accelerating the subject completely out of frame early and exposing a huge empty background strip.
+      * For **reversing or speeding up an existing rotating/stirring object**, resample real pixels from `frames[T - 1 - t]` or phase `k * t`. When warping/mirroring real photographic limbs/legs via `cv2.remap`, tag warped real limb pixels with `write_mask = 0.26` (`1.0` on newly painted synthetic bare hands/fingers).
+    - **HIGH-VISIBILITY EMISSIVE VFX, DEPTH-OF-FIELD & INSTANCE ADDITIONS**:
+      * Pair emissive VFX cores with a local contrast aura (`4-10 px`, `write_mask = 1.0`, `>= 30` RGB visibility); apply shallow-DOF bokeh (`sigma = 7..12 px`) strictly outside kept foreground; anchor added instances to the camera homography with grounded cast shadows.
+    - **RELOCATED / SCALED PERSON IDENTITY, TEXT/LOGO PROTECTION & BORDER-FREE STYLE / MATERIAL / RELIGHTING DRAFTS**:
+      * Preserve relocated/jumping/scaled real faces and chest logos via rigid translation/scaling tagged with `write_mask = 0.22` (`1.0` on newly painted limbs/VFX).
+      * For background swaps with on-screen broadcast text, chyrons, or corner logos, include text/logo SAM tracks in `"protect"` AND restore `draft[:, logo_or_text] = frames[:, logo_or_text]` with `write_mask = 0.0` (while filling background cleanly behind protective barriers/ribbons outside the protected subject).
+      * For artistic style, material, or relighting edits, apply a clear, temporally locked transformation (`18-35` RGB shift) preserving exact eyes/mouths/limb counts and 3D folds. **Unless the instruction explicitly requests a sticker border or outline/stroke effect, NEVER stamp thick opaque dark silhouette outlines around SAM mask perimeters (`dilate(mask) - erode(mask)`) in any artistic style-transfer, material, or relighting draft** — derive delicate linework strictly from natural internal image gradients so diffusion never inherits heavy black mask borders (soft emissive auras/rim lighting and non-drawing mask/sharpness calculations remain allowed).
+
+    === RULE SET B — APPLY WHEN `edit_mode == "physics"` (First-Principles Causal Physics) ===
+    - **1. TWO-PART CAUSAL DECOMPOSITION (`(1) Direct Intervention` + `(2) Downstream Causal Propagation A -> B`)**:
+      * Always reason and execute BOTH parts:
+        - *(Part 1 — Direct intervention)*: Apply the requested removal, insertion, or parameter change starting at the exact requested frame, and erase the full vacated footprint `union(old_body, old_cast_shadow, old_contact_shadow, old_reflection)` in ONE chronological `borrow_background(frames, holes, occluder_mask=occ)` call (including ALL `0..T-1` frames of every moving/toppling body in `occ`!) so zero residual silhouettes, bottle/block slivers, floor shadows, or wall/baseboard reflections remain.
+        - *(Part 2 — Downstream causal propagation)*: Discard every downstream interacting body `B`'s observed post-contact source trajectory for all `t >= t_contact` and re-integrate `B` against the new geometry, support height, and newly contacting surface material properties through `t = T - 1` (erasing `B`'s stale source path + shadow via `borrow_background` and redrawing `B`'s updated motion + shadow):
+          * *Removed blocker, backstop, or impact target*: `B` continues unobstructed (or flies/slides further with full un-arrested post-impact momentum when a secondary obstacle behind/beside a knocked target is removed!); downstream unstruck bodies stay stationary.
+          * *Removed intermediary support or energy absorber*: `B` drops to the newly exposed underlying substrate (desk/board/ramp) and rebounds/rolls along that substrate's 3D tilt/normal with the newly contacting rigid material pair's higher restitution (`e_substrate > e_absorber`, e.g. bouncing back up onto an inclined/flat wooden board or rigid desk instead of deadening!).
+          * *Added obstacle or support*: **Position the added support on the host surface directly covering the incoming body `B`'s actual 2D impact footprint** (unless exact coordinates specify otherwise) so `B` physically lands on and rebounds/settles flush against the added surface at its contact height (never floating above or missing to the side!), while checking whether an adjacent floor prop actually blocks an unrelated topple before freezing it.
+          * *Initial placement = at rest (`v = 0`)*: Placing an object at a location from `t_start` onwards defines its **initial pose at rest (`v = 0`) at `t_start`** until physically struck or acted on by gravity — NEVER give it an initial velocity or interpolate continuously between moving neighbors.
+    - **2. 24-FPS CALIBRATION, SURFACE FRICTION & PHYSICAL REGIME THRESHOLDS**:
+      * Measure trajectories, radii, support heights, incline slope `tan(theta)`, drop height, rebound apex, deceleration, and contact times across ALL frames (initiating mid-clip parameter changes at the exact 0-indexed frame `t_onset = frame_1based - 1`, e.g. "From frame 8 onwards" -> `t_onset = 7`, erasing all source frames `t >= t_onset` immediately so zero pre-cliff ghost frames leak!).
+      * Distinguish low-resistance **rolling spheres/cylinders** (`mu_roll << mu_slide`) from sliding blocks, and clamp scaled passive restitution to **`0.0 <= e_new <= 1.0`** (`e_new = min(1.0, factor * e_0)`).
+      * Calibrate free-fall bounce strictly from unobstructed airborne parabola `y(t) = y0 + vy0*dt + 0.5*g*dt^2` (`e_0 = |v_y_post| / |v_y_pre|` cross-checked against flight-time ratio `T_2 / T_1`, so `e_new` achieves exact apex `h_rebound_new = (e_new / e_0)^2 * h_rebound_0`), static friction arrest (`mu_new >= tan(theta)`), and mass-ratio recoil.
+    - **3. CAMERA-ELEVATION FORESHORTENING, FOREGROUND OCCLUSION, FLUID MOMENTUM & SHARP SPRITES**:
+      * **Always extract sprites from `masks.best_frame(id)`** — NEVER from a border-clipped or motion-blurred frame. When redrawing fast moving rigid sprites (`speed >= 15 px/f`), tag the sprite interior with `write_mask = 0.24` (`0.40` on vacated background holes) so fine sphere/object edges stay crisp.
+      * **Camera-Elevation Perspective Foreshortening**: For near-eye-level side cameras viewing a horizontal tabletop/floor/soft top, project horizontal flat surfaces (`"facing up"`, paddles, plates, disks) as **thin foreshortened side-view profiles (`ry / rx <= 0.08..0.12` with visible edge thickness)** — NEVER draw a top-down `0.30` oval!
+      * **Foreground Occlusion & Coherent Fluid Splash**: Composite closer foreground rails/rims/sink lips back over redrawn sprites (`draft[t][fg_rail] = frames[t][fg_rail]`); for increased water/fluid flow hitting a curved/grooved object, widen the incoming stream jet AND render translucent upward-curving specular water-sheet spray arches and droplets deflecting tangentially off the impact groove (never opaque white chalk blobs).
+  code_fix: |-
+    Fix the runtime/validation error in `edit_video(frames, masks)` for instruction: {{instruction}}
+    Available SAM 3 masks (`masks`): {{names_json}}, shape={{frame_shape}}.
+    Error:
+    {{error}}
+
+    Broken code:
+    {{code}}
+
+    Return ONLY valid JSON `{"code": "..."}` with fixed `def edit_video(frames, masks)` returning `draft` (`uint8 RGB [T, H, W, 3]`) or `(draft, write_mask)` (`write_mask`: `float32 [T, H, W]` in `[0.0, 1.0]`).
+  render_controls: |
+    Here is the ACTUAL rendered pixel draft produced by your `edit_video.py` across {{view_desc}}.
+    Instruction: {{instruction}}
+    Edit mode: `{{edit_mode}}`. {{flicker_block}}{{frame0_warn}}
+
+    Now complete TWO tasks grounded directly in the rendered draft frames you see (reusing our source frames, SAM 3 contours, and `edit_video.py` from above):
+
+    1. VISUAL DEFECT AUDIT (set `ok: true` or `ok: false`):
+    - If `edit_mode == "character"`, set `"ok": false` for ANY clear physical or geometric defect:
+      (1) Edit barely happened / no-op, or the edit contour misses the edited interior.
+      (2) Conservation-of-matter / remnant violation: a moved limb/object was not cleanly erased with `borrow_background`, a removed subject/accessory/shadow is still partially visible, OR a thin colored cuff/hem line of the old garment survived on bare skin.
+      (3) Silhouette/geometry violation: flat boxy straight-edged polygon geometry, double-exposure ghost limb from pixel alpha-crossfading, anatomically mirrored hand/limb, OR a smeared/detached limb stump near motion start/end.
+      (4) Fragmentation/holes from color thresholding, unrequested thick opaque dark silhouette borders stamped around SAM mask perimeters in style-transfer, material, or relighting drafts, or high temporal flicker across frames.
+    - If `edit_mode == "physics"`, set `"ok": false` for ANY clear physical, causal, or geometric defect:
+      (1) Edit barely happened / no-op, removed object is still visible, or the edit contour misses the edited interior.
+      (2) Stale downstream outcome / missing Part 2 causality: after removing or altering an upstream blocker, support, or absorber, a downstream interacting body still replays its original post-contact trajectory instead of continuing unobstructed or responding to the newly exposed substrate.
+      (3) Ignored obstacle / unchanged contact response: a newly added obstacle or support fails to physically intercept the incoming body or alter its contact height, rebound, deflection, and resting pose.
+      (4) Regime-threshold or impulse error: e.g., friction exceeding the incline static-arrest angle (`mu_new >= tan(theta)`) still creeps instead of staying at rest (`v = 0`), or recoil violates the mass ratio.
+      (5) Leftover shadow, reflection, or residual silhouette instead of clean `borrow_background` restoration.
+      (6) Initial placement = at rest (`v = 0`): if an instruction places a new object at a location from `t_start` onwards, it must stay stationary (`v = 0`) under support until struck or acted on by gravity — NEVER reject a draft or ask to interpolate its position between moving neighbors on later frames.
+    - If the draft is clean, physically accurate, and artifact-free, set `"ok": true`.
+    - Otherwise set `"ok": false` AND return the complete fixed `def edit_video(frames, masks)` in `"code"`.
+
+    2. CAPTIONS & RENDERING CONTROLS (calibrated directly to how photographic vs. synthetic the rendered draft looks):
+    - `caption`: ONE short strictly positive sentence (<= 34 words) describing ONLY what is visible in the target video (explicitly naming the target artistic medium/style, material, finish, lighting, VFX, and camera framing whenever requested).
+      NEVER use negation (`no`, `without`, `absent`, `removed`) or name removed entities/shadows.
+      When shortening or removing sleeves/collars, explicitly describe the newly exposed bare arms, shoulders, or skin.
+    - `src_caption` *(required for `edit_mode == "character"` or when `source_retention != "none"`; omit or leave empty for `physics` edits with `source_retention == "none"`)*: ONE short factual positive sentence (<= 34 words) describing the CURRENT source video in matching style (e.g., "Photorealistic live-action video of..." when transforming into an artistic medium).
+
+    {{sampler_rubric}}
+
+    Calibrate `redraw_strength`, `source_retention`, and `perm_bg_redraw` directly from what you SEE in the rendered draft frames:
+    - If the rendered draft already looks clean and photographic (`borrow_background` temporal clean plate / sharp sprite warps), keep `redraw_strength` low (`"polish_minimal"` or `"polish_seams"`) with `"source_retention": "none"`.
+    - For identity-preserving global artistic style transfers whose draft already looks clean without heavy mask borders, prefer `"refine_structure"` (keeping actor identity and props intact).
+    - For small delicate articulated anatomy (hands, fingers, facial expressions), prefer `"synthesize_local"` so fine contour separation stays sharp.
+    - For large opaque 2D-synthesized foreground subjects painted procedurally in `edit_video.py` (flat shading, synthetic paint, or vector outlines) AND for **opposite-albedo material/finish flips** (e.g., light <-> dark surface replaced with a flat dark/recolored fill lacking studio highlights), choose `"synthesize_strong"` with `"source_retention": "none"` so materials, directional studio highlights, specular falloff, lighting, and cast shadows render photorealistically without old-albedo rim halos.
+    - For full-scene environment or nighttime illumination replacements drawn procedurally, choose `"synthesize_deep"`.
+    - Whenever an object or crowd is removed from a permanently occluded background region (never uncovered in other frames), set `perm_bg_redraw` to `"soft"` for smooth/defocused/organic/dynamic backgrounds or `"structured"` for geometric/architectural backgrounds; set `"none"` otherwise.
+
+    Return ONLY valid JSON:
+    - If `ok` is true:  {{ok_json}}
+    - If `ok` is false: {{fix_json}}
+  visual_revise_fix: |-
+    Fix this runtime/validation error in the revised `edit_video(frames, masks)` for: {{instruction}}
+    Available SAM 3 masks (`masks`): {{names_json}}, shape={{frame_shape}}.
+    Error:
+    {{error}}
+
+    Broken revised code:
+    {{code}}
+
+    Return ONLY valid JSON `{"code": "..."}` with fixed `def edit_video(frames, masks)` returning `draft` (`uint8 RGB [T, H, W, 3]`) or `(draft, write_mask)` (`write_mask`: `float32 [T, H, W]` in `[0.0, 1.0]`).
+  post_render_critic: |
+    Inspect the ACTUAL rendered video output (`FINAL`) alongside the original source (`SRC`) and your pixel draft (`DRAFT`) across {{view_desc}}.
+    Instruction: {{instruction}}
+    Edit mode: `{{edit_mode}}`.
+    Current rendering controls:
+    - `redraw_strength`: "{{redraw_strength}}"
+    - `source_retention`: "{{source_retention}}"
+    - `perm_bg_redraw`: "{{perm_bg_redraw}}" (permanently occluded background coverage: {{perm_bg_pct}}% of frame)
+    - `caption`: "{{caption}}"
+    - `src_caption`: "{{src_caption}}"
+
+    {{sampler_rubric}}
+
+    Diagnose in TWO strict steps across ALL sampled timestamps (checking temporal consistency, object-count conservation, color/material identity, coupled physical motion, flicker/popping, and late-clip drift) — ALWAYS check `DRAFT` first so structural draft bugs are never misrouted to `rerender`:
+
+    STEP 1 — CHECK `DRAFT` FOR STRUCTURAL, IDENTITY, OR CAUSAL DEFECTS:
+    If the main defect in `FINAL` is ALREADY unmistakably visible in `DRAFT` itself, diffusion controls alone cannot fix it -> choose `"revise_code"` and return the complete fixed `def edit_video(frames, masks)` in `"code"` (along with well-calibrated controls). Specifically ALWAYS trigger `"revise_code"` if `DRAFT` exhibits ANY of:
+    - **Duplicate-object ghost / count violation:** a relocated or rotated rigid body (rod, block, ball, ring, prop) still leaves a residual copy at its original position so TWO copies appear simultaneously, or an unremoved source patch/remnant survives instead of clean background restoration;
+    - **Distinct-object color/material/topology swap:** two visually distinct objects from `SRC` (e.g., silver vs white cylinder, red vs blue bob, closed vs gapped ring) got swapped, cloned to the same color, or lost their distinguishing markers/gaps in `DRAFT`;
+    - **Missing coupled secondary-body motion:** a primary support/ramp/actuator moves or tilts, but secondary objects resting on or coupled to it stay frozen/glued instead of sliding, launching, or oscillating per the physical law;
+    - **Geometry/trajectory/border defects:** missing/truncated subject or prop, wrong physical trajectory/contact/occlusion, conflicting street/horizon perspective or jagged cutouts, OR unrequested thick opaque dark silhouette borders stamped around SAM mask perimeters.
+    When revising code for a full-scene environment, illumination, or camera-pan replacement around a kept foreground subject, NEVER drop the kept subject's `write_mask` below `0.30` (a `0.00..0.10` zero-noise island inside a high-noise full-scene redraw freezes a translucent gray ghost silhouette beside the subject); keep its feathered interior `write_mask` in `0.30..0.38`.
+
+    STEP 2 — IF `DRAFT` IS SOUND, DECIDE `"accept"` vs `"rerender"`:
+    - Choose `"accept"` if `FINAL` cleanly realizes the instruction across the entire active window, preserves exact object counts and per-object color/material/topology identities from `SRC`, looks photographically consistent with the scene (natural materials, directional studio/scene lighting and highlights, grounded shadows, clean depth of field), and has no conspicuous clip-level defects.
+      * **Conservatism rule:** Do NOT trigger `"rerender"` for tiny single-frame micro-glitches if overall photorealism, object identity, geometry, and motion are already strong — especially NEVER dial down `"synthesize_strong"` or `"synthesize_deep"` for a minor edge nitpick when lowering noise would bring back flat/synthetic shading across the whole clip.
+    - Choose `"rerender"` ONLY when `DRAFT` is sound **but** `FINAL` has a **conspicuous** rendering-strength, identity/duplicate hallucination, lighting/material, background-completion, retention, or caption defect:
+      * *Hallucinated duplicate object or swapped color/material in `FINAL` despite clean `DRAFT` (LOWER `redraw_strength` and/or refine `caption`):* if `DRAFT` cleanly moved a single object with its exact color/markings intact, but `FINAL` hallucinated a ghost copy at the old position or turned a distinct object into the wrong color/material/shape -> lower `redraw_strength` (e.g. down 1-2 tiers) and explicitly name each object's exact distinct color/material and single-object motion in `caption` (positive-only, <= 34 words).
+      * *Under-redrawn / flat / missing lighting (RAISE `redraw_strength`):* flat procedural fill, missing studio highlights/specular falloff/shading compared to `SRC`'s lighting direction, plastic/CG look, or opposite-albedo material swap (light <-> dark surface) showing bright/dark rim halos or unlit matte flatness -> set `"source_retention": "none"` AND **RAISE `redraw_strength`** (to `"synthesize_strong"` for flat dark/recolored material swaps or opaque 2D foregrounds, or `"synthesize_deep"` for full environments). NEVER drop to `"polish_seams"` on a flat/unlit draft!
+      * *Visible permanent-occlusion removal patch/seam (ONLY when coverage > 0%):* flat blur slab, hard cutout border, repeated texture, or broken lines inside a removed region -> raise `perm_bg_redraw` (`"soft"` or `"structured"`). If coverage is `0.0%`, keep `perm_bg_redraw: "none"`.
+      * *Over-redrawn / severe drift or artifact (LOWER `redraw_strength`):* small foreground subject wiped out/blurred/drifted, conspicuous color blob, distorted rigid physics tip/edge, mismatched architectural panels, or blurred tiny hands/fingers -> lower `redraw_strength` (and/or raise `source_retention` if fine source geometry must stay anchored).
+      * *Caption mismatch:* refine positive-only `caption` (<= 34 words, zero negation words).
+
+    Available SAM 3 tracks (for `"revise_code"`): {{names_json}}
+    Current `edit_video.py` (reference only if choosing `"revise_code"`):
+    ```python
+    {{code}}
+    ```
+
+    Return ONLY valid JSON:
+    - If accepting:  {"action": "accept", "issue": "one concise sentence"}
+    - If rerendering: {"action": "rerender", "issue": "one concise sentence", "redraw_strength": str, "source_retention": str, "perm_bg_redraw": str, "caption": str, "src_caption"?: str}
+    - If revising code: {"action": "revise_code", "issue": "one concise sentence", "redraw_strength": str, "source_retention": str, "perm_bg_redraw": str, "caption": str, "src_caption"?: str, "code": "complete revised def edit_video(frames, masks)..."}
+  sampler_rubric: |-
+    EDIT-REGION RENDERING CONTROLS (THREE SEMANTIC ENUMS):
+    Choose these controls strictly for the edited region itself; spatial feathering, surrounding identity
+    anchoring, temporal transitions, and underlying sampler schedules are handled automatically in code.
+
+    A. `redraw_strength` — How much of the pixel draft texture the video renderer should re-synthesize:
+      - "polish_minimal"    — Clean photographic temporal-donor removals, subtle optical/color adjustments, AND rigid-body physics edits (exact multi-frame sprite warps where crisp edges and trajectories must stay exact).
+      - "polish_seams"      — Photographic removals or rigid prop insertions where the draft still has minor lighting or seam discrepancies needing gentle harmonization.
+      - "refine_structure"  — Warped photographic limbs/poses/motions, fluid/splash upgrades, camera motion on real scenes, subtle lighting/material transfers, AND global artistic style transfers that preserve existing 3D structure.
+      - "synthesize_local"  — Small delicate articulated anatomy (hands, fingers, facial features/expressions) or localized texture edits where preserving fine draft contour separation is essential.
+      - "synthesize_full"   — Medium-scale garment/outfit/skin replacements or localized surface synthesis needing substantial new photographic texture while closely following draft geometry.
+      - "synthesize_strong" — Large opaque 2D-synthesized foreground subjects (creatures, vehicles, props, full-body replacements) drawn procedurally in `edit_video.py` whose flat shading, synthetic paint, or vector outlines must be completely converted into photorealistic materials, specular reflections, scene-matched lighting, and grounded cast shadows.
+      - "synthesize_deep"   — Complete full-scene environment, architecture, or time-of-day/nighttime illumination replacements where procedural synthetic backdrops must be completely re-synthesized into natural photographic geometry and lighting.
+
+    B. `source_retention` — How strongly original source geometry should be anchored inside the edited core itself:
+      - "none"     — Object/subject removal, incompatible outfit/silhouette/subject replacement, limb/pose/camera relocation, full background replacement, physics edits, geometry-changing facial expressions, AND wide-scene artistic style transfers.
+      - "light"    — Subtle geometry-preserving facial expressions, close-up portrait style transfers, time-of-day relighting, or silhouette-preserving garment recoloring.
+      - "moderate" — Local surface-material texture swaps or appearance edits where 3D geometry and folds stay mostly intact.
+      - "strong"   — Subtle material sheen, finish, makeup, or tonal edits preserving exact 3D folds and specular structure.
+
+    C. `perm_bg_redraw` — Extra generative completion applied ONLY to permanently occluded background holes where no unoccluded temporal donor frame exists (automatically a no-op on temporal-donor background pixels and on newly painted foreground cores):
+      - "none"       — No permanently occluded background hole needs extra synthesis (e.g., revealed background came from temporal donors, or the uniform fill already blends seamlessly).
+      - "soft"       — Permanently occluded background is a smooth, out-of-focus, organic, or dynamic surface (blurred walls, foliage, water/surf, sky, sand, grass) where exemplar/blur fill needs generative texture and depth-of-field bokeh completion.
+      - "structured" — Permanently occluded background contains crisp geometric or architectural lines (paneled doors/walls, moldings, tiles, railings, horizons, regular grids) where exemplar fill leaves visible structural discontinuities requiring high-freedom completion.
+
+    Pairing rule: `"polish_minimal"` and `"polish_seams"` already preserve the photographic pixel draft directly, so ALWAYS pair them with `"source_retention": "none"`.

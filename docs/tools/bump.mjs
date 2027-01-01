@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Gives the page a new version number, so browsers and the service worker fetch the changed files.
-// The number lives in sw.js (VERSION) and on the ?v= of the page's own files in the two HTML pages.
+// The number lives in sw.js (VERSION) and on the ?v= of the page's own files in index.html.
 // Run after any change to assets/ or data/:   node tools/bump.mjs
 import fs from "node:fs";
 import path from "node:path";

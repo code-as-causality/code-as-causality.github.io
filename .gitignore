@@ -1,0 +1,29 @@
+# Generated data, weights, environments and benchmark reports
+/work
+/results/
+/predictions/
+/data/
+*.safetensors
+*.pt
+*.mp4
+!/docs/media/**/*.mp4
+*.mkv
+*.np[yz]
+*.log
+*.tmp
+
+# Local settings and Python build products
+.env
+.env.*
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+build/
+dist/
+*.egg-info/
+.DS_Store
+.vscode/
+.idea/
