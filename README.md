@@ -11,21 +11,29 @@
 ## Examples and pipeline
 
 <p align="center">
-  <a href="https://code-as-causality.github.io/#case-E02"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/cut/E02-final.jpg"><img width="32%" src="figures/chair.webp" alt="A robot turns a chair 180 degrees"></picture></a>
-  <a href="https://code-as-causality.github.io/#case-sim-F01"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/cut/F01-final.jpg"><img width="32%" src="figures/fluid.webp" alt="Changing the outlet position changes the flow in two tanks"></picture></a>
-  <a href="https://code-as-causality.github.io/#case-glide"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/world/glide-hills/swept.jpg"><img width="32%" src="figures/glider.webp" alt="A glider follows the same trajectory as green hills give way to clouds at sunset"></picture></a>
+  <a href="https://code-as-causality.github.io/#case-E02"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/cut/E02-loop.jpg"><img width="32%" src="figures/chair.webp" alt="A robot turns a chair 180 degrees"></picture></a>
+  <a href="https://code-as-causality.github.io/#case-sim-F01"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/cut/F01-loop.jpg"><img width="32%" src="figures/fluid.webp" alt="Changing the outlet position changes the flow in two tanks"></picture></a>
+  <a href="https://code-as-causality.github.io/#case-glide"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/cut/glide-loop.jpg"><img width="32%" src="figures/glider.webp" alt="A glider follows the same trajectory as green hills give way to clouds at sunset"></picture></a>
 </p>
 
 A coding agent writes a short Python program to control what happens in a video. For a 180° chair turn, SAM 3 tracks the chair and the program rotates its pixels frame by frame. A frozen video model, MiniMax H3, redraws the edited region to restore texture and lighting. The agent reviews the result and can revise the edit once.
 
-[![Animated pipeline showing the initial video, SAM 3 tracks, Python draft, masked redraw and review](figures/pipeline.svg)](https://code-as-causality.github.io/#method)
+<p align="center">
+  <a href="https://code-as-causality.github.io/#method"><picture>
+    <source media="screen and (max-width: 767px) and (prefers-reduced-motion: reduce)" srcset="figures/pipeline.svg#mobile-still">
+    <source media="screen and (max-width: 767px)" srcset="figures/pipeline.svg#mobile">
+    <source media="(prefers-reduced-motion: reduce)" srcset="figures/pipeline.svg#still">
+    <img width="100%" src="figures/pipeline.svg" alt="Animated pipeline showing the initial video, SAM 3 tracks, Python draft, masked redraw and review">
+  </picture></a>
+</p>
 
 ## Setup
 
 On Linux, install Python 3.12, CUDA builds of [PyTorch and torchvision](https://pytorch.org/get-started/locally/), [uv](https://docs.astral.sh/uv/), Git, curl and FFmpeg. Clone the code without the website videos.
 
 ```bash
-git clone --filter=blob:none --sparse https://github.com/code-as-causality/code-as-causality.github.io.git
+git clone --filter=blob:none --sparse \
+  https://github.com/code-as-causality/code-as-causality.github.io.git
 cd code-as-causality.github.io
 git sparse-checkout set benchmarks custom_node figures src tests
 ```
