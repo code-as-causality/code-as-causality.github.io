@@ -483,10 +483,9 @@ html:has(#filmDialog[open]){overflow:hidden}
 
 /* ---------- detailed per-benchmark tables (adapted from Code as Pixels) ---------- */
 .bench-details{padding-top:var(--sec);text-align:center}
-.bench-details .lede{max-width:740px;margin:14px auto 0;font:400 var(--fs-4)/1.4 var(--text);color:var(--ink2)}
-.bd-list{width:100%;margin-top:16px;text-align:left}
+.bd-list{width:100%;text-align:left}
 .bench-block{margin-top:48px;width:100%;text-align:left}
-.bench-block:first-child{margin-top:36px}
+.bench-block:first-child{margin-top:0}
 .bench-h{margin:0;font:600 22px/1.25 var(--display);letter-spacing:-.008em;color:var(--ink)}
 .bench-cap{margin:6px 0 0;font:400 15px/1.4 var(--text);color:var(--ink2)}
 .bt-scroll{margin-top:12px;width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
@@ -500,7 +499,6 @@ html:has(#filmDialog[open]){overflow:hidden}
 .bt .k-ours th{font-weight:600;color:var(--ink)}
 .bt tbody tr:last-child th,.bt tbody tr:last-child td{border-bottom:1px solid var(--hair)}
 @media (max-width:734px){
-  .bench-details .lede{font-size:var(--fs-3)}
   .bench-block{margin-top:40px}
   .bt{--name:10.5em;--col:5.8em;font-size:14.5px}
   .bt th,.bt td{padding:10px 8px}

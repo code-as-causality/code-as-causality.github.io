@@ -20,8 +20,6 @@ window.SITE = {
   },
   // Detailed per-benchmark metric tables at the end of the page (excluding Physics-IQ).
   benchDetails: {
-    title: "Detailed benchmark results",
-    lede: "Per-benchmark metric breakdowns comparing frozen MiniMax-H3 against Code as Causality under each benchmark’s official evaluator.",
     tables: [
       {
         title: "WorldReasonBench",

@@ -1029,8 +1029,6 @@
   function benchDetails() {
     const data = SITE.benchDetails, box = $("#benchDetails");
     if (!data || !box) return;
-    $("#benchDetailsTitle").textContent = data.title;
-    $("#benchDetailsLede").textContent = data.lede || "";
     for (const tbl of data.tables) {
       const lower = new Set(tbl.lower || []);
       const best = tbl.cols.map((_, ci) => {
