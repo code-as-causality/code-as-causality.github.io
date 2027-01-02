@@ -27,6 +27,7 @@ const teaserSources = JSON.parse(fs.readFileSync(at("data/sources/hero.json"), "
 const need = new Map();
 const want = (file, why) => { if (!need.has(file)) need.set(file, why); };
 const cut = (id, leaf, why) => want(`media/cut/${id}-${leaf}`, why);
+for (const file of ["D26.jpg", "D26-Short-Gravity.mp4"]) want("media/teaser/" + file, "project film");
 // A teaser that names a film of its own has no ours.mp4.
 const heroes = SITE.hero.groups.flatMap(group => group.cases);
 for (const cfg of heroes) {

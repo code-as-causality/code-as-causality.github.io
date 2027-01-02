@@ -40,6 +40,7 @@ data/             what the page shows
   outlines.json     SAM 3 outlines or recorded prompt points for the teaser
   sources/          case, prompt and program provenance for the offline audit
 media/            videos and images (run node tools/audit.mjs for current sizes)
+  teaser/           D26 teaser and its poster frame, shared by the page’s Watch Teaser buttons
   cut/              short clips and stills cut for a case: <ID>-cmp.mp4, <ID>-first.mp4, ...
   simulation/       four synchronized videos, an initial frame and a thumbnail per case
   world/            films of the worlds that take keys, one folder per world: film.mp4, draft.mp4 and a still of each

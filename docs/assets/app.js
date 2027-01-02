@@ -282,6 +282,12 @@
       roll();
     });
 
+    // Suspend the walkthrough behind the film without changing a manual pause.
+    const dialog = $("#filmDialog");
+    const syncFilm = () => grip.hold(dialog.open);
+    new MutationObserver(syncFilm).observe(dialog, { attributes: true, attributeFilter: ["open"] });
+    syncFilm();
+
     function clock(tok, each) {
       return new Promise((res, rej) => {
         let spent = 0, last = performance.now();
@@ -1990,8 +1996,9 @@
       box.style.setProperty("--w", all.reduce((sum, lane) => sum + +lane.dataset.w, 0));
       return box;
     }));
-    $("#parts").append(el("section", { class: "apps wrap", id: "apps" },
-      el("h2", { class: "hl-head", text: A.title }), el("p", { class: "lede", text: A.lede }), map), ...sections);
+    $("#film").before(el("section", { class: "apps wrap", id: "apps" },
+      el("h2", { class: "hl-head", text: A.title }), el("p", { class: "lede", text: A.lede }), map));
+    $("#film").after(...sections);
     // A figure is drawn once it is on the page.
     figures.forEach(([fig, M]) => pipeline(fig, M, outlines, cuts));
 
@@ -2161,6 +2168,33 @@
     sync();
   }
   autohideNav();
+
+  // Both shortcuts and the inline poster share a single, click-to-load film.
+  function setupFilm() {
+    const dialog = $("#filmDialog"), film = $("#film"), cover = $(".film-cover", film);
+    const player = $("#filmPlayer");
+    function play(inline) {
+      const host = inline ? film : dialog;
+      if (player.parentNode !== host) host.append(player);
+      cover.hidden = inline;
+      if (inline) player.focus({ preventScroll: true });
+      else dialog.showModal();
+      if (!player.hasAttribute("src")) player.src = MEDIA + "teaser/D26-Short-Gravity.mp4";
+      // Keep native controls available if the browser requires another tap.
+      player.play().catch(() => {});
+    }
+    $$(".watch-film").forEach(button => button.addEventListener("click", () => play(false)));
+    cover.addEventListener("click", () => play(true));
+    $(".film-close", dialog).addEventListener("click", () => dialog.close());
+    dialog.addEventListener("click", event => {
+      if (event.target === dialog) dialog.close();
+    });
+    dialog.addEventListener("close", () => player.pause());
+    new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting && film.contains(player) && !document.fullscreenElement) player.pause();
+    }).observe(film);
+  }
+  setupFilm();
 
   // Keep old links working when a section moves or a comparison is replaced.
   const oldRows = new Map([
