@@ -16,10 +16,12 @@
   const NS = "http://www.w3.org/2000/svg";
   // Every prompt on the page is the same two lines: which kind it is, then the prompt.
   const kindOf = clip => clip.keys ? "Scripted keys" : clip.edit ? "Editing prompt" : "Generation prompt";
-  // These credits describe the verified pairs in the gallery and the simulation viewer.
+  // Method credits stay the same across the chart, tables and video captions.
   const NAMES = { base: "MiniMax-H3", ours: "Code as Causality" };
   const AUTHOR = "by GPT-6.3 Astra";
   const NOTES = { base: "Prompt enhancement", ours: "Pixel-editing program" };
+
+  const credit = side => el("span", { class: "method-credit" }, NOTES[side], " ", el("em", { text: AUTHOR }));
 
   function el(tag, props = {}, ...kids) {
     const node = document.createElement(tag);
@@ -953,7 +955,7 @@
     const show = (v, top, unit) => (unit ? `${v.toFixed(1)}${unit}` : top === 100 ? `${v.toFixed(1)}%` : v.toFixed(2)).replace("-", "−");
     const said = rows.map(([name, base, ours, top, unit]) => `${name}: ${show(base, top, unit)} to ${show(ours, top, unit)}`).join(", ");
     const key = el("p", { class: "bn-key" },
-      ...sides.map(side => el("span", { class: side }, el("i", { "aria-hidden": "true" }), el("b", { text: NAMES[side] }))));
+      ...sides.map(side => el("span", { class: side }, el("b", { text: NAMES[side] }), credit(side))));
 
     // Where the names do not fit around the radar, its axes are numbered and this list names them.
     const list = el("ol", { class: "bn-list" }, ...rows.map(([name, base, ours, top, unit], i) =>
@@ -1033,7 +1035,7 @@
       const thead = el("thead", {}, el("tr", {}, el("td"), ...tbl.cols.map(c => el("th", { scope: "col", text: c }))));
       const tbody = el("tbody", {}, ...tbl.rows.map(r =>
         el("tr", { class: r.ours ? "k-ours" : "" },
-          el("th", { scope: "row", text: r.label }),
+          el("th", { scope: "row" }, r.label, credit(r.ours ? "ours" : "base")),
           ...r.vals.map((v, ci) => {
             const digits = (tbl.fmt && tbl.fmt[ci] != null) ? tbl.fmt[ci] : 2;
             const txt = v.toFixed(digits).replace("-", "−");
@@ -1216,15 +1218,14 @@
     // The two results read the same file: one shows its left half, the other its right half.
     // An editing case also shows the video it starts from.
     const [source, base, ours] = [
-      ["source", "Original video", "Input to both results"],
-      ["base", NAMES.base, NOTES.base, AUTHOR],
-      ["ours", NAMES.ours, NOTES.ours, AUTHOR]
-    ].map(([side, name, text, author]) => {
+      ["source", "Original video", el("span", { text: "Input to both results" })],
+      ["base", NAMES.base, credit("base")],
+      ["ours", NAMES.ours, credit("ours")]
+    ].map(([side, name, note]) => {
       const video = el("video", { playsinline: "", preload: "none" });
       video.muted = true;
       video.controls = still;
       const cap = el("p");
-      const note = el("span", {}, text, ...(author ? [" ", el("i", { text: author })] : []));
       return { video, cap, note, node: el("figure", { class: `duo-side ${side}` },
         el("div", { class: "duo-name" }, el("b", { text: name }), note), el("div", { class: "tile" }, video), cap) };
     });
@@ -1288,8 +1289,9 @@
       ask.replaceChildren(...joined(clip.ask));
       lawTitle.textContent = clip.law[0];
       lawCode.replaceChildren(codeText(clip.law[1], 0, clip.law[1].length));
-      base.note.replaceChildren(...(clip.archived ? ["\u00a0"] : [NOTES.base, " ", el("i", { text: AUTHOR })]));
-      ours.note.replaceChildren(...(clip.guidedNote ? [clip.guidedNote] : [NOTES.ours, " ", el("i", { text: AUTHOR })]));
+      // Keep the provenance of individual archived clips separate from the method credits.
+      base.note.title = clip.archived ? "This archived clip has no verified prompt enhancement record." : "";
+      ours.note.title = clip.guidedNote ? "This archived clip does not identify the program author." : "";
       base.cap.replaceChildren(units(clip.base));
       ours.cap.replaceChildren(units(clip.ours));
     }
@@ -1489,7 +1491,7 @@
     const videos = arms.map(([file, name, side]) => {
       const id = `${row.id}-${file}`;
       const caption = el("figcaption", { id, class: "duo-name" },
-        el("b", { text: name }), side ? el("span", {}, NOTES[side], " ", el("i", { text: AUTHOR })) : method);
+        el("b", { text: name }), side ? credit(side) : method);
       const video = el("video", { playsinline: "", preload: "none", "aria-labelledby": id });
       video.muted = true;
       grid.append(el("figure", { class: `duo-side ${side}` }, caption, el("div", { class: "tile" }, video)));
@@ -1669,7 +1671,8 @@
       video.controls = still;
       const cap = el("p");
       return { video, cap, leaf, node: el("figure", { class: `duo-side ${side}` },
-        el("div", { class: "duo-name" }, el("b", { text: name })), el("div", { class: "tile" }, video), cap) };
+        el("div", { class: "duo-name" }, el("b", { text: name }), side === "ours" ? credit(side) : ""),
+        el("div", { class: "tile" }, video), cap) };
     });
     const law = el("div", { class: "law" }, lawTitle, lawCode);
     const flow = el("div", { class: "agent-flow" }, law);

@@ -127,9 +127,9 @@ the benchmarks, and then the downstream applications with an overview above thei
 ## Verifying the comparisons
 
 The site records GPT-6.3 Astra prompt enhancement for 43 gallery comparisons and ten simulations.
-The five archived edits, the red wine example (`N01`) and `S03` show only the baseline model name.
-H03 also omits the author credit because the recording does not identify the code author. Both checks
-verify their media hashes. The Python check preserves these records when you use `--write`.
+The five archived edits, the red wine example (`N01`) and `S03` lack verified prompt records.
+The recording for `H03` also does not identify the program author. The credit tooltips flag these
+gaps. Both checks verify the media hashes. The Python check preserves these records when you use `--write`.
 
 The gallery shows selected examples. The radar chart summarizes separate evaluation runs with
 different prompt settings. Scripted worlds compare a rules draft with its render.
@@ -184,8 +184,8 @@ the solver, MiniMax-H3 with prompt enhancement and Code as Causality. The import
 MiniMax-H3 run with the original prompt (`original.mp4`), which the page does not show.
 Refresh the prompt records, run the offline audit and use `node tools/bump.mjs` before publishing.
 
-The two model names and their credits are defined once in `assets/app.js`. The gallery and
-simulation viewer share those credits. The radar uses just the method names.
+The radar legend, benchmark rows and video captions share the method credits in `assets/app.js`.
+These describe each method. For individual runs, check the prompt records and benchmark settings.
 
 The Microscopic dynamics row contains the bond angle of water, cell division, heat flow,
 electron transitions and a fission chain. All five start from text.
