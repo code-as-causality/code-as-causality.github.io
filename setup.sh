@@ -28,7 +28,11 @@ install_source() {
   fi
 }
 
-"$PY" -c 'import torch, torchvision; assert torch.version.cuda, "Install a CUDA build of PyTorch and torchvision first"'
+if ! "$PY" -c 'import torch, torchvision; assert torch.version.cuda'; then
+  echo "Install matching CUDA builds of torch and torchvision for $PY, then rerun setup." >&2
+  echo "A nested virtual environment can miss packages installed in its parent venv." >&2
+  exit 1
+fi
 install_source work/ComfyUI https://github.com/Comfy-Org/ComfyUI.git 96489a738aa2b10cf8505d63348543d5d9e0595a
 install_source work/sam3/vendor/sam3 https://github.com/facebookresearch/sam3.git 8a0d491a3db545df8ef4a72893a01dbb5de8a33d
 "$PY" -m pip install -q -r requirements.txt -r work/ComfyUI/requirements.txt \

@@ -15,6 +15,9 @@ done
 mkdir -p work/logs "$HF_HOME" "$TORCH_HOME"
 PY="$PWD/work/venv/bin/python"
 if [[ ! -x "$PY" ]]; then
+  "$BASE_PY" -c 'import sys
+if sys.version_info[:2] != (3, 12):
+    sys.exit("Use Python 3.12. Set BASE_PY to the path of its interpreter and rerun setup.")'
   uv venv --python "$BASE_PY" --system-site-packages --seed work/venv
 fi
 "$PY" -c 'import sys; assert sys.version_info[:2] == (3, 12), "Use Python 3.12 for all nine evaluators"'

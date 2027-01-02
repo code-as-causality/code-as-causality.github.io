@@ -38,6 +38,8 @@ cd code-as-causality.github.io
 git sparse-checkout set benchmarks custom_node figures src tests
 ```
 
+For a first check on CPU, run the [one-case input check](EVALUATION.md#check-the-inputs-first) before installing the generation models. It downloads VBVR-Pro and verifies that both methods use the same inputs.
+
 Request [SAM 3 access](https://huggingface.co/facebook/sam3), export your Hugging Face token as `HF_TOKEN` and install the [Codex CLI](https://github.com/openai/codex). The shared checkpoints need 60 GiB of disk space.
 
 ```bash

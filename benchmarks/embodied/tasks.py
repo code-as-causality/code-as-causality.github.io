@@ -30,7 +30,7 @@ def rows_for(name, data=None, pilot=False, *, resolution_mode=None):
     tasks = json.loads((data / REVISIONS[name][2]).read_text())
     if len(tasks) != 50:
         raise ValueError(f"{name} expected 50 tasks")
-    mode = resolution_mode or os.getenv("VCAP_RESOLUTION_MODE") or DEFAULT_RESOLUTION_MODE
+    mode = (resolution_mode or os.getenv("VCAP_RESOLUTION_MODE") or DEFAULT_RESOLUTION_MODE).strip().lower()
     rows = []
     for i, task in enumerate(tasks):
         rb = name == "rbench"
@@ -50,7 +50,7 @@ def rows_for(name, data=None, pilot=False, *, resolution_mode=None):
             w, h = im.size
             im.verify()
         # Replications use the original image, including inputs taller than 720.
-        scale = 1.0 if resolution_mode == "native" else 720 / min(w, h)
+        scale = 1.0 if mode == "native" else 720 / min(w, h)
         width, height = aligned_resolution(round(w * scale), round(h * scale), mode=mode)
         instruction = (
             f'The first frame and this task define the intended video: "{prompt}". '

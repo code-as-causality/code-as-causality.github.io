@@ -75,8 +75,9 @@ def summarize(out: Path) -> dict[str, Any]:
         ("Percentage of Everything being Yes", "cap_everything_yes_pct"),
     ):
         m = re.search(rf"{re.escape(label)}:\s*([0-9.]+)%", text)
-        if m:
-            res[key] = float(m.group(1))
+        if not m or not 0 <= float(m.group(1)) <= 100:
+            raise ValueError(f"Missing or invalid {key} in {f}")
+        res[key] = float(m.group(1))
     return res
 
 

@@ -1,6 +1,7 @@
 """Run the two pinned manipulation benchmarks with the suite's paired evaluator."""
 
 import os
+from functools import partial
 from pathlib import Path
 
 from benchmarks import REPO_ROOT
@@ -23,7 +24,7 @@ def validate_clips(e):
         _check_render(row, e.predictions[row["case"]], e.generator)
 
 
-def rbench(e):
+def rbench(e, *, model):
     validate_clips(e)
     script = Path(__file__).with_name("rbench_score.py")
     save(
@@ -35,6 +36,7 @@ def rbench(e):
         e.repo,
         e.data / REVISIONS[e.key][2],
         e.out,
+        RBENCH_JUDGE_MODEL=model,
         PYTHONPATH=f"{REPO_ROOT}:{REPO_ROOT}/src",
         OMP_NUM_THREADS="1",
         OPENBLAS_NUM_THREADS="1",
@@ -84,6 +86,7 @@ def spec_for(key):
         tasks = rows_for(key, data, pilot=split == "pilot")
         return jsonl(path, tasks[:limit] if limit else tasks)
 
+    judge_model = os.getenv("RBENCH_JUDGE_MODEL") or "gpt-6.1-sol"
     return NativeSpec(
         key=key,
         expected_count=50,
@@ -93,9 +96,9 @@ def spec_for(key):
         split_counts={"pilot": 10},
         default_data_dir=REPO_ROOT / "work/benchmarks" / key / "data",
         default_results_dir=REPO_ROOT / "results/benchmarks" / key,
-        evaluate=rbench if key == "rbench" else robojudge,
+        evaluate=partial(rbench, model=judge_model) if key == "rbench" else robojudge,
         build_manifest=build,
-        judge="gpt-6.1-sol (local ReVidgen rubric)"
+        judge=f"{judge_model} (local ReVidgen rubric)"
         if key == "rbench"
         else f"HuggingFriends/RoboJudge-9B@{REV}",
         summarize=lambda out: load(out / "metrics.json"),

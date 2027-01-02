@@ -16,7 +16,7 @@ def check_writers():
                 if not writer.isOpened():
                     raise RuntimeError(
                         f"Physics-IQ needs OpenCV {codec} encoding. Set PHYSICS_IQ_PYTHON "
-                        "or run bash benchmarks/scripts/setup_physics_iq.sh on Ubuntu 24.04."
+                        "or run bash benchmarks/physics_iq/setup.sh on Ubuntu 24.04."
                     )
                 writer.write(np.zeros((48, 48, 3) if color else (48, 48), dtype=np.uint8))
             finally:

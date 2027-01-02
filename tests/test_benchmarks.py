@@ -14,7 +14,7 @@ from PIL import Image
 
 from benchmarks import BENCHMARK_NAMES, REPO_ROOT
 from benchmarks.common import cli, minimax_h3, native_eval, runner
-from benchmarks.common.media import VideoMeta
+from benchmarks.common.media import VideoMeta, aligned_resolution
 from benchmarks.common.native_eval import verify_pair
 from benchmarks.covebench.native import summarize
 from benchmarks.phycove.adapter import build_phycove_manifest
@@ -110,8 +110,15 @@ def test_external_dry_run_requires_both_predictions_before_any_judge_call(tmp_pa
     )
     with pytest.raises(FileNotFoundError, match="sample"):
         native_eval.execute(spec, args)
-    (right / "sample.mp4").write_bytes(b"right")
+    alias = right / "sample.mp4"
+    alias.symlink_to(left / "sample.mp4")
+    with pytest.raises(ValueError, match="same prediction"):
+        native_eval.execute(spec, args)
+    alias.unlink()
+    alias.write_bytes(b"right")
     native_eval.execute(spec, args)
+    saved = list((tmp_path / "results/upstream").glob("*/predictions.json"))
+    assert any(native_eval.load(path) == {"sample": str(alias)} for path in saved)
     spec.preflight.assert_not_called()
     spec.evaluate.assert_not_called()
 
@@ -174,6 +181,7 @@ def test_pair_rejects_duplicate_or_mismatched_cases(tmp_path):
     assert verify_pair(*dirs)["cases"] == 2
     for change in (
         {"config_sha256": "different"},
+        {"planner": {"model": "another"}},
         {"judge": "another"},
         {"cases": ["a", "a"]},
         {"cases": ["b"]},
@@ -308,7 +316,7 @@ def test_phycove_retains_generated_grid_only_for_h3(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("key", ["rbench", "robojudge"])
-@pytest.mark.parametrize("mode", [None, "native_768p"])
+@pytest.mark.parametrize("mode", [None, "native_768p", "native"])
 def test_manipulation_resolution_in_selection_matches_manifest(key, mode, tmp_path, monkeypatch):
     import hashlib
 
@@ -321,7 +329,7 @@ def test_manipulation_resolution_in_selection_matches_manifest(key, mode, tmp_pa
         monkeypatch.delenv("VCAP_RESOLUTION_MODE", raising=False)
     image = tmp_path / "imgs/object.jpg"
     image.parent.mkdir()
-    Image.new("RGB", (1280, 720)).save(image)
+    Image.new("RGB", (1920, 1080)).save(image)
     digest = hashlib.sha256(image.read_bytes()).hexdigest()
     data = []
     for i in range(50):
@@ -362,7 +370,27 @@ def test_manipulation_resolution_in_selection_matches_manifest(key, mode, tmp_pa
     chosen = native_eval.select(spec, args, tmp_path, "vcap", key, None)
     assert chosen.metadata["resolution_mode"] == (mode or "640p")
     row = chosen.rows[0]
-    assert (row["width"], row["height"]) == ((1280, 704) if mode else (640, 352))
+    expected = {None: (640, 352), "native_768p": (1280, 704), "native": (1920, 1056)}
+    assert (row["width"], row["height"]) == expected[mode]
+
+
+def test_invalid_resolution_is_rejected(monkeypatch):
+    monkeypatch.setenv("VCAP_RESOLUTION_MODE", "native_786p")
+    with pytest.raises(ValueError, match="resolution mode"):
+        aligned_resolution(1920, 1080)
+
+
+def test_rbench_override_reaches_scorer_and_metadata(tmp_path, monkeypatch):
+    from benchmarks.embodied import native
+
+    monkeypatch.setenv("RBENCH_JUDGE_MODEL", "alternate-judge")
+    spec = native.spec_for("rbench")
+    evaluation = Mock(key="rbench", out=tmp_path, repo=tmp_path, data=tmp_path, rows=[])
+    monkeypatch.setattr(native, "load", lambda path: {})
+    monkeypatch.setattr(native, "check_ids", Mock())
+    spec.evaluate(evaluation)
+    assert spec.judge.startswith("alternate-judge ")
+    assert evaluation.run.call_args.kwargs["RBENCH_JUDGE_MODEL"] == "alternate-judge"
 
 
 def test_robojudge_reports_missing_checkpoint_before_generation(tmp_path, monkeypatch):
@@ -407,3 +435,26 @@ def test_pinned_evaluator_detects_modified_inputs(tmp_path, name):
     git("add", name)
     with pytest.raises(ValueError, match="Modified evaluator files"):
         verify(tmp_path, rev)
+
+
+def test_phyworld_summary_requires_all_three_metrics(tmp_path):
+    from benchmarks.phyworldbench_antiphysics.native import summarize as summarize_cap
+
+    analysis = tmp_path / "analysis.txt"
+    report = (
+        "Percentage of Objects and Events being Yes: 64.00%\n"
+        "Percentage of All Standards being Yes: 50.00%\n"
+    )
+    analysis.write_text(report)
+    with pytest.raises(ValueError, match="cap_everything_yes_pct"):
+        summarize_cap(tmp_path)
+    analysis.write_text(report + "Percentage of Everything being Yes: 33.33%\n")
+    assert summarize_cap(tmp_path)["cap_everything_yes_pct"] == 33.33
+
+
+def test_rbench_rejects_boolean_total():
+    from benchmarks.embodied.rbench_score import AXES, validate
+
+    scores = {axis: {"score": 3} for axis in AXES}
+    with pytest.raises(ValueError, match="invalid total"):
+        validate({**scores, "total": {"score": True}})

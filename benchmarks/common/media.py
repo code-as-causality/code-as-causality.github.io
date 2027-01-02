@@ -124,15 +124,17 @@ def aligned_resolution(
       - `VCAP_RESOLUTION_MODE=native`: no ceiling, strictly nearest 32-multiple without upscaling.
       - `VCAP_RESOLUTION_MODE=640p`: aspect-preserving cap at 640x384 for 24 GB GPUs.
     """
-    mode = (mode or os.environ.get("VCAP_RESOLUTION_MODE", "native_768p")).strip().lower()
+    mode = (mode or os.getenv("VCAP_RESOLUTION_MODE") or "native_768p").strip().lower()
     if mode == "native":
         return _floor32(src_w), _floor32(src_h)
 
     if mode in ("640p", "384p", "low_vram"):
         max_long, max_short = 640, 384
-    else:
+    elif mode == "native_768p":
         max_long = long_side if long_side is not None else 1344
         max_short = short_side if short_side is not None else 768
+    else:
+        raise ValueError(f"Unknown resolution mode {mode!r}. Use native, native_768p or 640p.")
 
     max_pixels = max_long * max_short
     w, h = float(max(32, src_w)), float(max(32, src_h))

@@ -132,6 +132,7 @@ def verify_pair(
         "excluded",
         "config",
         "config_sha256",
+        "planner",
         "version",
         "h3_mode",
         "resolution_mode",
@@ -241,7 +242,15 @@ def select(
             config_sha256=sha256(config.config_path.read_bytes()).hexdigest(),
             version=config.version,
             h3_prompt_mode=args.h3_prompt_mode,
-            resolution_mode=os.getenv("VCAP_RESOLUTION_MODE") or spec.default_resolution_mode,
+            resolution_mode=(os.getenv("VCAP_RESOLUTION_MODE") or spec.default_resolution_mode).strip().lower(),
+            planner={
+                "model": config.codex_model,
+                "effort": config.codex_effort,
+                "perception_model": config.codex_perception_model or config.codex_model,
+                "perception_effort": config.codex_perception_effort or config.codex_effort,
+                "critic_model": config.codex_critic_model or config.codex_model,
+                "critic_effort": config.codex_critic_effort or config.codex_effort,
+            },
             h3_mode="auto",
         )
     save(out / "selection.json", metadata)
@@ -251,6 +260,8 @@ def select(
         flush=True,
     )
     files = runner.external_predictions(rows, predictions) if predictions else None
+    if files:
+        save(out / "predictions.json", {case: str(file.resolve()) for case, file in files.items()})
     return Selection(out, metadata, rows, files)
 
 
@@ -304,6 +315,10 @@ def execute(spec: NativeSpec, args: argparse.Namespace) -> None:
         first = select(spec, args, repo, "minimax_h3", f"{tag}_h3_{spec.key}_{job}", args.h3_predictions)
         second = select(spec, args, repo, "vcap", f"{tag}_vcap_{spec.key}_{job}", args.vcap_predictions)
         verify_pair(first.out, second.out, allow_external=True, selection_only=True)
+        if first.predictions and second.predictions:
+            for case, file in first.predictions.items():
+                if file.samefile(second.predictions[case]):
+                    raise ValueError(f"Both methods point to the same prediction for {case}: {file}")
     else:
         first = select(spec, args, repo, args.generator, args.run_label, args.predictions_dir)
     if args.dry_run:

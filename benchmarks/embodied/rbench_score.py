@@ -38,7 +38,7 @@ def validate(response):
     if any(type(v) is not int or v < 1 or v > 5 for v in values):
         raise ValueError("Expected five integer rubric scores from 1 to 5")
     total = response["total"]["score"]
-    if not isinstance(total, (int, float)) or not 1 <= total <= 5:
+    if type(total) not in (int, float) or not 1 <= total <= 5:
         raise ValueError("Missing or invalid total")
     return response
 
@@ -67,7 +67,7 @@ def main(repo, manifest, out):
             prompt,
             [image],
             validate,
-            model="gpt-6.1-sol",
+            model=os.environ["RBENCH_JUDGE_MODEL"],
             effort="medium",
             timeout_s=360,
         )

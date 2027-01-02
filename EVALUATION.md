@@ -35,12 +35,13 @@ This downloads the datasets and evaluator code for every benchmark. Allow about 
 
 ## Install the generation models
 
-1. Use a dedicated Python 3.12 installation with matching CUDA builds of [PyTorch and torchvision](https://pytorch.org/get-started/locally/) for your GPU. We tested on Ubuntu 24.04 with RTX 3090 GPUs. Setup inherits PyTorch from `python3` or the interpreter you specify in `BASE_PY`. If you ran the CPU check first, install PyTorch in that same interpreter. To switch interpreters, move `work/venv` aside before running setup again.
+1. Use a dedicated Python 3.12 installation with matching CUDA builds of [PyTorch and torchvision](https://pytorch.org/get-started/locally/) for your GPU. We tested on Ubuntu 24.04. Setup creates `work/venv` with access to the system packages of `python3` or `BASE_PY`. Packages installed only in a parent virtual environment may be missing. In that case, install the CUDA builds directly with `work/venv/bin/python -m pip` after the CPU check. To switch interpreters, move `work/venv` aside before running setup again.
 2. Request access to [SAM 3](https://huggingface.co/facebook/sam3) and export `HF_TOKEN` from an account with access. Allow **60 GiB for the shared checkpoints** plus space for environments, datasets, scorer weights and outputs.
 3. Install the [Codex CLI](https://github.com/openai/codex) and sign in. Set `CODEX_BIN` if the executable is outside your `PATH`. The planner uses `gpt-6.3-astra` by default. Set `VCAP_CODEX_MODEL` to a vision-capable model available to your account if needed. Record any model change with your results.
 
 ```bash
-"${BASE_PY:-python3}" -c 'import torch, torchvision; assert torch.cuda.is_available()'
+bash setup.sh --data-only
+work/venv/bin/python -c 'import torch, torchvision; assert torch.cuda.is_available()'
 codex login
 bash setup.sh
 work/venv/bin/python -m pytest -q
@@ -54,7 +55,9 @@ Generation uses local GPU workers. Codex receives prompts and sampled frames for
 
 ## Evaluation
 
-The nine runners below cover the released evaluation code. The [project page](https://code-as-causality.github.io/#benchmarks) reports a different selection of benchmarks and splits. For example, the code uses the original Physics-IQ protocol and the chart reports Physics-IQ Verified.
+The [project page](https://code-as-causality.github.io/#benchmarks) plots ten benchmarks. Six have runners in this release. World Models’ Last Exam, WorldReasonBench, PCVE-RigidBench and CoW-Bench require additional evaluation code. The release also includes the original Physics-IQ, VideoScience-Bench and RoboJudge.
+
+Check the split before comparing scores. The page reports PhyCoVE on 530 matched videos. The runner defaults to 25 real edits, and `--split all` selects 533 cases. Reproducing the page’s exact sample requires the list of 530 matched IDs. The Sci-VBench replay below checks the aggregation formula with the upstream scores. The page reports a separate prompt-enhanced H3 run.
 
 Each `run.sh` compares **MiniMax H3** with **Code as Causality** on the same ordered cases. For video editing, both start with the source clip. For image-to-video and text-to-video tasks, Code as Causality edits the exact MP4 scored as the H3 baseline. Before evaluation, the runner checks the [pinned revision](benchmarks/upstream.json) and rejects changes to tracked evaluator files, including rubrics and split lists.
 
@@ -96,7 +99,7 @@ bash benchmarks/covebench/run.sh --run-tag full
 
 ### PhyCoVE
 
-[PhyCoVE](https://github.com/Hammour-steak/PhyCoVE) defaults to 25 real edits. Export `OPENAI_API_KEY` with access to `gpt-6-astra` for the judge. For the 96-frame real clips, H3 exports 107 frames at 1344×768 and Code as Causality preserves the 96 source frames. The reports identify unavailable CF and mask IoU metrics. Pass `--split sim` for 508 simulated edits or `--split all` for all 533 to **both** setup and evaluation.
+[PhyCoVE](https://github.com/Hammour-steak/PhyCoVE) defaults to 25 real edits. Export `OPENAI_API_KEY` with access to `gpt-6-astra` for the judge. Use `PHYCOVE_JUDGE_MODEL` to select another compatible judge and report that change with your results. For the 96-frame real clips, H3 exports 107 frames at 1344×768 and Code as Causality preserves the 96 source frames. The reports identify unavailable CF and mask IoU metrics. Pass `--split sim` for 508 simulated edits or `--split all` for all 533 to **both** setup and evaluation.
 
 ```bash
 bash benchmarks/phycove/setup.sh --split real
@@ -185,7 +188,7 @@ bash benchmarks/robojudge/run.sh --run-tag shared50
 
 ### RBench
 
-The [Common Manipulation split](https://huggingface.co/datasets/DAGroup-PKU/RBench) uses 50 H3 steps and 120 frames. The wrapper uses [ReVidgen](https://github.com/DAGroup-PKU/ReVidgen) for preprocessing, the five-question rubric and aggregation. It calls `gpt-6.1-sol` through Codex for judging and reports scores on a 0–1 scale. This requires Codex even for existing videos.
+The [Common Manipulation split](https://huggingface.co/datasets/DAGroup-PKU/RBench) uses 50 H3 steps and 120 frames. The wrapper uses [ReVidgen](https://github.com/DAGroup-PKU/ReVidgen) for preprocessing, the five-question rubric and aggregation. It calls `gpt-6.1-sol` through Codex for judging and reports scores on a 0–1 scale. This requires Codex even for existing videos. Set `RBENCH_JUDGE_MODEL` to select a different vision-capable Codex judge. Both methods record the selected judge in `selection.json`.
 
 ```bash
 bash benchmarks/rbench/setup.sh
@@ -193,7 +196,7 @@ bash benchmarks/rbench/run.sh --dry-run
 bash benchmarks/rbench/run.sh --run-tag manipulation
 ```
 
-Both manipulation benchmarks default to `VCAP_RESOLUTION_MODE=640p`. Set `VCAP_RESOLUTION_MODE=native_768p` for a larger canvas. Apply the same setting when rescoring.
+Both manipulation benchmarks default to `VCAP_RESOLUTION_MODE=640p`. Set `VCAP_RESOLUTION_MODE=native_768p` for a larger canvas or `VCAP_RESOLUTION_MODE=native` to use the original dimensions rounded down to the model’s 32-pixel grid. Apply the same setting when rescoring.
 
 ### PhyWorldBench
 
@@ -207,7 +210,7 @@ bash benchmarks/phyworldbench_antiphysics/run.sh --run-tag anti
 
 ## Score existing videos
 
-Install the benchmark scorer, then pass two prediction directories. This skips generation. Use `<case>.mp4` for each case ID from the dry-run manifest or point to a previous run’s `results/` directory. Supply the same split and limit used to generate the files.
+Install the benchmark scorer, then pass two prediction directories. This skips generation. Use `<case>.mp4` for each case ID from the dry-run manifest or point to a previous run’s `results/` directory. Supply the same split and limit used to generate the files. Add `--dry-run` to check the resolved file paths in each evaluation’s `predictions.json` before scoring. Each case must point to separate files for the two methods.
 
 ```bash
 bash benchmarks/vbvr_pro/setup.sh

@@ -26,6 +26,7 @@ from benchmarks.phycove.adapter import (
     build_phycove_manifest,
 )
 
+JUDGE_MODEL = os.getenv("PHYCOVE_JUDGE_MODEL") or "gpt-6-astra"
 DEFAULT_I3D_CKPT = REPO_ROOT / "work/benchmarks/phycove/weights/i3d_torchscript.pt"
 
 
@@ -137,7 +138,7 @@ def evaluate(e: Evaluation) -> None:
         "--workers",
         3,
         cwd=e.out,
-        PHYCOVE_JUDGE_MODEL="gpt-6-astra",
+        PHYCOVE_JUDGE_MODEL=JUDGE_MODEL,
         PHYCOVE_JUDGE_EFFORT="medium",
     )
     e.run(judge / "merge_results.py", run, cwd=e.out)
@@ -212,7 +213,7 @@ SPEC = NativeSpec(
     default_results_dir=DEFAULT_RESULTS_DIR,
     default_split="real",
     split_counts={"sim": 508, "all": 533},
-    judge="gpt-6-astra/medium",
+    judge=f"{JUDGE_MODEL}/medium",
     validate_selection=_validate_selection,
     build_manifest=lambda data, repo, out, split, limit: build_phycove_manifest(
         data_dir=data, manifest_out=out, split=split, limit=limit, require_sources=True
